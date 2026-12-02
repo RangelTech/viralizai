@@ -62,7 +62,7 @@ def test_pix_mostra_qr_e_copia_e_cola_e_acompanha_o_status(ck):
     r = c.post("/api/checkout/corte/pagar", json={"metodo": "pix", "cliente": cliente(), "fingerprint": "fp-abcdef123"})
     assert r.status_code == 200, r.text
     j = r.json()
-    assert j["pix"]["copia_e_cola"] == "00020126PIXCOPIAECOLA" and j["pix"]["qr_svg"].startswith("<svg")
+    assert j["pix"]["copia_e_cola"] == "00020126PIXCOPIAECOLA" and j["pix"]["qr_svg"].startswith("<svg") and "viewBox" in j["pix"]["qr_svg"] and "width=" not in j["pix"]["qr_svg"].split(">")[0]  # QR escala sem cortar
     corpo = fake.pagamentos[-1]
     assert corpo["items"] == [{"offerId": "3fbsha4", "quantity": 1}] and corpo["customer"]["phone"] == "5562999999999"
     assert corpo["customer"]["docNumber"] == "52998224725" and corpo["customer"]["fingerprint"] == "fp-abcdef123"

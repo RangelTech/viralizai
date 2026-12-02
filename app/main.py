@@ -965,7 +965,7 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
             raise HTTPException(e.status, str(e))
         if r.get("pix"):
             import segno
-            r["pix"]["qr_svg"] = segno.make(r["pix"]["copia_e_cola"], error="m").svg_inline(scale=6, dark="#0b0614", light="#ffffff")
+            r["pix"]["qr_svg"] = segno.make(r["pix"]["copia_e_cola"], error="m").svg_inline(scale=6, omitsize=True, dark="#0b0614", light="#ffffff")  # viewBox: o CSS reduz para 220px sem cortar
         log.info("checkout: %s %s %s -> %s", plano, corpo["paymentMethod"], r.get("id"), r.get("status"))
         return r
 
