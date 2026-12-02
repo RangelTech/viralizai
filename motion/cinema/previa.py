@@ -16,7 +16,8 @@ ORDEM = ["lib.js", "chars.js", "env.js", "cenarios.js", "props.js", "alto.js"]
 def codigo_filme(shots_js: str) -> str:
     """Motor + roteiro + compositor num script só (o mesmo que vai para o Remotion)."""
     partes = [(AQUI / f).read_text(encoding="utf-8") for f in ORDEM]
-    return "\n;\n".join(partes + [shots_js, (AQUI / "main.js").read_text(encoding="utf-8")])
+    isolado = "const SHOTS = (() => {\n" + shots_js + "\n;return SHOTS;\n})();"  # igual ao app/cinema.py: código da IA em escopo próprio
+    return "\n;\n".join(partes + [isolado, (AQUI / "main.js").read_text(encoding="utf-8")])
 
 
 def pagina(shots_js: str, palavras: list[dict], imagens: dict[str, str] | None = None) -> str:

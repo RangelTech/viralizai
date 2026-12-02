@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import shutil
 import subprocess
 from pathlib import Path
@@ -85,14 +86,26 @@ Responda só o código."""
 
 
 # ---------------------------------------------------------------- LLM
-MAX_TOKENS_CODIGO = 12000  # 1 chamada só (spec 47f §9)
+MAX_TOKENS_CODIGO = 12000  # 1 chamada por modelo (spec 47f §9)
+
+
+def _eh_casa(modelo: str) -> bool:
+    """IA da casa (Qwen): rt-geral aponta pra ela. Sem desligar o 'pensar', o Qwen gasta o teto inteiro raciocinando e devolve
+    content vazio (medido 02/12/2026: reasoning_tokens 12000, content 0)."""
+    return "qwen" in modelo or modelo.startswith("rt-geral")
+
+
+def codigo_modelos(cfg) -> list[str]:
+    """Quem escreve o código das cenas, em ordem: IA forte (Claude/GPT pelo rt-planejar), depois a da casa."""
+    forte = getattr(cfg, "llm_codigo", "") or "rt-planejar"
+    return [m for m in dict.fromkeys([forte, cfg.llm_modelo]) if m]
 
 
 def _chat(modelo: str, prompt: str, cfg, json_obj: bool, max_tokens: int = 6000, temperatura: float = .7) -> str:
     corpo = {"model": modelo, "temperature": temperatura, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
     if json_obj:
         corpo["response_format"] = {"type": "json_object"}
-    if "qwen" in modelo:
+    if _eh_casa(modelo):
         corpo["chat_template_kwargs"] = {"enable_thinking": False}
     r = httpx.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, json=corpo, timeout=420)
     r.raise_for_status()
@@ -159,7 +172,9 @@ def validar_plano(j: dict) -> dict:
 # ---------------------------------------------------------------- 2. código dos planos
 def codigo_filme(shots_js: str) -> str:
     partes = [(KIT / f).read_text(encoding="utf-8") for f in ORDEM]
-    return "\n;\n".join(partes + [shots_js, (KIT / "main.js").read_text(encoding="utf-8")])
+    # o código da IA roda num escopo próprio: helpers e constantes que ela criar (ex.: PAL, moto) não colidem com o kit
+    isolado = "const SHOTS = (() => {\n" + shots_js + "\n;return SHOTS;\n})();"
+    return "\n;\n".join(partes + [isolado, (KIT / "main.js").read_text(encoding="utf-8")])
 
 
 def validar_codigo(shots_js: str, pasta: Path) -> dict:
@@ -195,23 +210,25 @@ def _plano_para_llm(p: dict, tempos: list[tuple[float, float]]) -> str:
 
 
 def gerar_shots(p: dict, tempos: list[tuple[float, float]], pasta: Path, cfg, avisar=None) -> tuple[str, str]:
-    """Qwen escreve UMA vez; se vier cortado ou o validador recusar, vai direto pro gerador determinístico.
-    -> (shots_js, origem). Medido em 02/12/2026: correções e continuações somavam ~59 mil tokens (~35 min por vídeo);
-    o teto de 12 mil tokens limita a espera da IA a ~4 min (as respostas boas ficam abaixo de 9 mil)."""
+    """Uma chamada por modelo: IA forte (rt-planejar), depois a da casa; cortado ou recusado pelo validador passa pro próximo;
+    no fim, o gerador determinístico. -> (shots_js, origem). Medido 02/12/2026 (13 cenas): Claude 51 s, Qwen sem pensar 90 s."""
     prompt = PROMPT_CODIGO.format(api=(KIT / "API.md").read_text(encoding="utf-8"), exemplo=(KIT / "exemplo_shots.js").read_text(encoding="utf-8"),
                                   plano=_plano_para_llm(p, tempos))
-    try:
-        cod = _limpa_codigo(_chat(cfg.llm_modelo, prompt, cfg, False, MAX_TOKENS_CODIGO, .4))
-        if cod.count("SHOTS.push(") < len(tempos) or not cod.rstrip().endswith(("});", "}")):
-            log.info("código da IA veio cortado (%s de %s cenas): usando o gerador determinístico", cod.count("SHOTS.push("), len(tempos))
-        else:
+    for modelo in codigo_modelos(cfg):
+        try:
+            t0 = time.time()
+            cod = _limpa_codigo(_chat(modelo, prompt, cfg, False, MAX_TOKENS_CODIGO, .4))
+            if cod.count("SHOTS.push(") < len(tempos) or not cod.rstrip().endswith(("});", "}")):
+                log.info("código de %s veio cortado (%s de %s cenas, %.0f s)", modelo, cod.count("SHOTS.push("), len(tempos), time.time() - t0)
+                continue
             cod = _ajusta_tempos(cod, tempos)
             v = validar_codigo(cod, pasta)
             if v.get("ok"):
-                return cod, "qwen1"
-            log.info("código da IA com erro: %s; usando o gerador determinístico", v.get("erros"))
-    except Exception as e:  # noqa: BLE001
-        log.warning("Qwen falhou ao gerar código: %s", str(e)[:200])
+                log.info("código das cenas por %s em %.0f s", modelo, time.time() - t0)
+                return cod, modelo
+            log.info("código de %s com erro: %s", modelo, v.get("erros"))
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s falhou ao gerar código: %s", modelo, str(e)[:200])
     cod = shots_deterministico(p, tempos)
     v = validar_codigo(cod, pasta)
     if not v.get("ok"):
