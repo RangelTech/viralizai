@@ -85,6 +85,9 @@ Responda só o código."""
 
 
 # ---------------------------------------------------------------- LLM
+MAX_TOKENS_CODIGO = 12000  # 1 chamada só (spec 47f §9)
+
+
 def _chat(modelo: str, prompt: str, cfg, json_obj: bool, max_tokens: int = 6000, temperatura: float = .7) -> str:
     corpo = {"model": modelo, "temperature": temperatura, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
     if json_obj:
@@ -192,30 +195,23 @@ def _plano_para_llm(p: dict, tempos: list[tuple[float, float]]) -> str:
 
 
 def gerar_shots(p: dict, tempos: list[tuple[float, float]], pasta: Path, cfg, avisar=None) -> tuple[str, str]:
-    """Qwen escreve; validador confere; até 2 correções; senão gerador determinístico. -> (shots_js, origem)."""
+    """Qwen escreve UMA vez; se vier cortado ou o validador recusar, vai direto pro gerador determinístico.
+    -> (shots_js, origem). Medido em 02/12/2026: correções e continuações somavam ~59 mil tokens (~35 min por vídeo);
+    o teto de 12 mil tokens limita a espera da IA a ~4 min (as respostas boas ficam abaixo de 9 mil)."""
     prompt = PROMPT_CODIGO.format(api=(KIT / "API.md").read_text(encoding="utf-8"), exemplo=(KIT / "exemplo_shots.js").read_text(encoding="utf-8"),
                                   plano=_plano_para_llm(p, tempos))
-    conversa = prompt
-    for tentativa in range(3):
-        try:
-            cod = _limpa_codigo(_chat(cfg.llm_modelo, conversa, cfg, False, 16000, .4))
-            if cod.count("SHOTS.push(") < len(tempos) or not cod.rstrip().endswith(("});", "}")):
-                # veio cortado (limite de tokens): pede só a continuação, a partir da última cena completa
-                ult = cod.rfind("SHOTS.push(")
-                base = cod[:ult] if ult > 0 else cod
-                feitas = base.count("SHOTS.push(")
-                pedido = (prompt + "\n\n=== VOCÊ JÁ ESCREVEU (não repita) ===\n" + base[-6000:] +
-                          f"\n\nContinue a partir da cena {feitas + 1} até a última. Responda só os SHOTS.push que faltam.")
-                cod = base + "\n" + _limpa_continuacao(_chat(cfg.llm_modelo, pedido, cfg, False, 12000, .4))
+    try:
+        cod = _limpa_codigo(_chat(cfg.llm_modelo, prompt, cfg, False, MAX_TOKENS_CODIGO, .4))
+        if cod.count("SHOTS.push(") < len(tempos) or not cod.rstrip().endswith(("});", "}")):
+            log.info("código da IA veio cortado (%s de %s cenas): usando o gerador determinístico", cod.count("SHOTS.push("), len(tempos))
+        else:
             cod = _ajusta_tempos(cod, tempos)
             v = validar_codigo(cod, pasta)
             if v.get("ok"):
-                return cod, f"qwen{tentativa + 1}"
-            log.info("código da IA com erro (tentativa %s): %s", tentativa + 1, v.get("erros"))
-            conversa = prompt + "\n\n=== SUA VERSÃO ANTERIOR ===\n" + cod[:12000] + "\n\n=== ERRO AO RODAR ===\n" + "\n".join(v.get("erros") or [])[:800] + \
-                "\nCorrija e devolva o shots.js inteiro."
-        except Exception as e:  # noqa: BLE001
-            log.warning("Qwen falhou ao gerar código: %s", str(e)[:200])
+                return cod, "qwen1"
+            log.info("código da IA com erro: %s; usando o gerador determinístico", v.get("erros"))
+    except Exception as e:  # noqa: BLE001
+        log.warning("Qwen falhou ao gerar código: %s", str(e)[:200])
     cod = shots_deterministico(p, tempos)
     v = validar_codigo(cod, pasta)
     if not v.get("ok"):
