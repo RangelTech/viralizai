@@ -270,6 +270,7 @@ def test_paginas(cli):
     c, _ = cli
     assert "Viraliz" in c.get("/").text and "v6_hero" not in c.get("/").text
     assert "v6_hero" in c.get("/", headers={"host": "viralizai.fael.rangeltech.net"}).text
+    assert "v6_hero" in c.get("/", headers={"host": "faelrendaextra.online"}).text  # domínio do Fael (spec 47f)
     assert c.get("/app").status_code == 200 and c.get("/termos").status_code == 200 and c.get("/health").json()["ok"]
 
 
@@ -406,6 +407,8 @@ def test_landing_fael_conta_adriano(tmp_path):
     assert [p["codigo"] for p in nosso["planos"]] == ["corte", "animacao", "viral", "piloto"]  # landing do Lucas não muda
     fael = c.get("/api/planos", headers={"host": "viralizai.fael.rangeltech.net"}).json()
     precos = {p["codigo"]: p["preco"] for p in fael["planos"]}
+    novo = c.get("/api/planos", headers={"host": "faelrendaextra.online"}).json()  # spec 47f: mesmo catálogo no domínio novo
+    assert {p["codigo"]: p["preco"] for p in novo["planos"]} == precos
     assert precos == {"corte": 29.90, "fael_animacao": 49.90, "piloto": 119.90}  # o de 99,90 saiu (25/11)
     anim = [p for p in fael["planos"] if p["codigo"] == "fael_animacao"][0]
     piloto = [p for p in fael["planos"] if p["codigo"] == "piloto"][0]

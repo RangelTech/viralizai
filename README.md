@@ -11,8 +11,9 @@ Viralizaí (Rangel Tech, colab Fael): app de ganhar dinheiro com vídeo curto �
 Estado: **no ar**. Produto da Rangel Tech, vendido pela Cakto (conta do Lucas e conta do Adriano). Registro único dos produtos: `vps_rt_infra/registro/produtos.yml` (spec 57).
 
 ## Onde está no ar
-- https://viralizai.rangeltech.net
-- https://viralizai.fael.rangeltech.net
+- https://faelrendaextra.online (domínio do Fael desde 01/12/2026, spec 47f; `www` redireciona para a raiz)
+- https://viralizai.rangeltech.net (landing própria da Rangel e `/admin`)
+- https://viralizai.fael.rangeltech.net (antigo: páginas redirecionam 301 para o domínio novo; `/api/` continua respondendo)
 
 **Painel do administrador:** `https://viralizai.rangeltech.net/admin` (login único dos produtos; a credencial está no Infisical, `rt-produtos/_admin`).
 

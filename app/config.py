@@ -18,7 +18,7 @@ def _e(nome: str, padrao: str = "") -> str:
 @dataclass
 class Config:
     dados: str = "/data"
-    base_url: str = "https://viralizai.rangeltech.net"
+    base_url: str = "https://faelrendaextra.online"
     llm_base: str = "https://api.segundocerebro.pro/v1"
     llm_key: str = ""
     llm_modelo: str = "qwen-abliterated"
@@ -66,7 +66,7 @@ class Config:
 def carregar() -> Config:
     return Config(
         dados=_e("DADOS", "/data"),
-        base_url=_e("BASE_URL", "https://viralizai.rangeltech.net").rstrip("/"),
+        base_url=_e("BASE_URL", "https://faelrendaextra.online").rstrip("/"),
         llm_base=_e("LLM_BASE", "https://api.segundocerebro.pro/v1").rstrip("/"),
         llm_key=_e("LLM_KEY", ""),
         llm_modelo=_e("LLM_MODELO", "qwen-abliterated"),
