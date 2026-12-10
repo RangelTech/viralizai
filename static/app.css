@@ -297,3 +297,40 @@ textarea.input{padding:14px 16px;min-height:110px;resize:vertical}
 /* carregando (passos de login nas redes) */
 .carregando{display:grid;justify-items:center;text-align:center;gap:6px;padding:16px 0}
 .giro{width:44px;height:44px;border-radius:50%;border:4px solid var(--linha);border-top-color:var(--neon);animation:gira .9s linear infinite;margin-bottom:8px}
+
+/* ---------- spec 47g: qualidade, modelos de legenda, modo manual ---------- */
+.opcoes.duas-col{grid-template-columns:1fr 1fr}
+.leg-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+.leg-op{display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:var(--r2);border:2px solid var(--linha);background:var(--card);color:var(--txt);cursor:pointer;text-align:left;transition:border-color .2s}
+.leg-op img{width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:12px;background:#000}
+.leg-op span{font-size:12px;font-weight:700;line-height:1.25;color:var(--txt2);padding:0 2px 2px}
+.leg-op.sel{border-color:var(--neon)}
+.leg-op.sel span{color:var(--txt)}
+.pilula.cor{padding:0;width:44px;display:grid;place-items:center}
+.pilula.cor i{width:24px;height:24px;border-radius:50%}
+.pilula.cor.sel{background:var(--card);border:2px solid #fff}
+#editor h3{font-size:15px;margin:18px 0 8px;color:var(--txt2)}
+.manual-cta{display:flex;align-items:center;gap:16px;margin-top:24px}
+.manual-cta>div{flex:1}
+@media (max-width:560px){.manual-cta{flex-direction:column;align-items:stretch}}
+.man{display:grid;gap:24px;margin-top:16px}
+@media (min-width:980px){.man{grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);align-items:start}}
+.man-tela{position:relative;aspect-ratio:16/9;border-radius:var(--r2);overflow:hidden;background:#000}
+.man-tela iframe,.man-tela video,.man-tela #ytp{position:absolute;inset:0;width:100%;height:100%;border:0}
+.man-sem{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--txt2);padding:24px}
+.man-sem img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.35}
+.man-sem span{position:relative}
+.man-recorte{position:absolute;top:0;bottom:0;border:2px solid var(--neon);box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:ew-resize;touch-action:none;border-radius:6px}
+.man-recorte i{position:absolute;left:50%;top:50%;width:6px;height:36px;margin:-18px 0 0 -3px;border-radius:3px;background:var(--neon)}
+.man-ctrl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+.man-ctrl .esp{flex:1}
+.man-linha{display:flex;align-items:center;gap:8px;margin-top:12px}
+.man-linha canvas{flex:1;min-width:0;height:96px;border-radius:12px;touch-action:none;cursor:grab;border:1px solid var(--linha)}
+#rolar{width:100%;margin-top:8px;accent-color:var(--neon)}
+.man-trechos{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+.man-frases{max-height:360px;overflow:auto;margin-top:12px;border:1px solid var(--linha);border-radius:var(--r2);background:var(--bg2)}
+.man-frases .fr{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid #ffffff0a;cursor:pointer;font-size:15px;line-height:1.4}
+.man-frases .fr:hover{background:#ffffff08}
+.man-frases .fr.ini{background:#19e3ff1f;box-shadow:inset 3px 0 0 var(--ciano)}
+.man-frases .fr.dentro{background:#ff2d951f;box-shadow:inset 3px 0 0 var(--neon)}
+.man-frases .ir{flex:none;border:0;background:none;color:var(--neon);font-weight:800;cursor:pointer;padding:0;font-size:13px;min-width:44px;text-align:left}

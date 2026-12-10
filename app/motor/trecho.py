@@ -16,6 +16,11 @@ from pathlib import Path
 
 log = logging.getLogger("viralizai.trecho")
 FORMATO = "bv*[height<=720][vcodec^=avc1][protocol=https]+ba[ext=m4a][protocol=https]/bv*[height<=720][protocol=https]+ba[protocol=https]"
+
+
+def formato(altura: int = 720) -> str:
+    """720 = o de sempre (FORMATO). 1080 = qualidade Alta (spec 47g Q1)."""
+    return FORMATO.replace("height<=720", f"height<={int(altura)}")
 PEDACO = 2 * 1024 * 1024
 
 
@@ -87,14 +92,15 @@ def _baixar_formato(y, fmt: dict, ini: float, fim: float, destino: Path) -> floa
     return usados[0][2]
 
 
-def baixar(url: str, ini: float, fim: float, destino: Path, cfg, margem: float = 3.0) -> dict:
+def baixar(url: str, ini: float, fim: float, destino: Path, cfg, margem: float = 3.0, altura: int = 720) -> dict:
     """Arquivo MP4 com o trecho [ini-margem, fim+margem]. Devolve {"arquivo", "desloc"}: desloc = tempo do vídeo original
     no segundo 0 do arquivo (para converter os tempos do corte)."""
     import yt_dlp
     from app.motor.fonte import _opcoes
     destino.parent.mkdir(parents=True, exist_ok=True)
     a, b = max(0.0, ini - margem), fim + margem
-    o = {**_opcoes(cfg), "format": FORMATO}
+    fmt = formato(altura)
+    o = {**_opcoes(cfg), "format": fmt}
     try:
         with yt_dlp.YoutubeDL(o) as y:
             i = y.extract_info(url, download=False)
@@ -121,7 +127,7 @@ def baixar(url: str, ini: float, fim: float, destino: Path, cfg, margem: float =
     except Exception as e:  # noqa: BLE001
         log.warning("trecho por sidx falhou (%s); usando seção do yt-dlp", str(e)[:200])
     from yt_dlp.utils import download_range_func
-    o = {**_opcoes(cfg), "format": FORMATO.replace("[protocol=https]", "") + "/b[height<=720]", "outtmpl": str(destino.with_suffix(".%(ext)s")),
+    o = {**_opcoes(cfg), "format": fmt.replace("[protocol=https]", "") + f"/b[height<={int(altura)}]", "outtmpl": str(destino.with_suffix(".%(ext)s")),
          "merge_output_format": "mp4", "download_ranges": download_range_func(None, [(a, b)]), "force_keyframes_at_cuts": False}
     with yt_dlp.YoutubeDL(o) as y:
         y.download([url])

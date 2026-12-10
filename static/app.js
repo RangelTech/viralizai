@@ -93,7 +93,7 @@ $("#ajuda").onclick = () => abrirFolha(`<h2 style="margin-top:0">Precisa de ajud
 // ---------------------------------------------------------------- roteador
 const ROTAS = [
   [/^#\/entrar$/, telaEntrar], [/^#\/bemvindo(?:\/(\d))?$/, telaBemvindo], [/^#\/?$/, telaInicio], [/^#\/criar$/, () => { telaInicio(); folhaCriar(); }],
-  [/^#\/cortar$/, telaCortar], [/^#\/pedido\/(\w+)$/, telaPedido], [/^#\/video\/(\w+)\/(\d+)$/, telaVideo], [/^#\/videos$/, telaVideos],
+  [/^#\/cortar$/, telaCortar], [/^#\/pedido\/(\w+)$/, telaPedido], [/^#\/manual\/(\w+)$/, telaManual], [/^#\/video\/(\w+)\/(\d+)$/, telaVideo], [/^#\/videos$/, telaVideos],
   [/^#\/vitrine$/, telaVitrine], [/^#\/animacao$/, telaAnimacao], [/^#\/ia$/, telaIA], [/^#\/editar$/, telaEditar], [/^#\/postagens$/, telaPostagens], [/^#\/contas$/, telaPostagens], [/^#\/cacador$/, telaPostagens],
   [/^#\/perfil$/, telaPerfil], [/^#\/estilo$/, telaEstilo], [/^#\/planos$/, () => { telaInicio(); paywall("Escolha seu plano "); }],
 ];
@@ -300,14 +300,14 @@ async function telaInicio() {
   $("#ult").innerHTML = vids.length ? vids.map(cartaoVideo).join("") : `<div class="vazio" style="grid-column:1/-1"><div class="ic"><u-i class=i-film></u-i></div>Bora fazer seu 1º vídeo<br><a class="btn pri" style="margin-top:12px" href="#/cortar"><u-i class=i-scissors></u-i> Cortar uma live</a></div>`;
   if (and.length) sondagem = setInterval(() => { if (location.hash === "#/" || location.hash === "") rotear(); }, 8000);
 }
-const nomePedido = (p) => ({ cortes: "Cortes", vitrine: "Corte pronto", animacao: "Animação", video_ia: "Vídeo com IA", editar: "Vídeo editado" }[p.tipo] || "Vídeo") +
+const nomePedido = (p) => ({ cortes: "Cortes", vitrine: "Corte pronto", manual: "Corte manual", preparar: "Modo manual", animacao: "Animação", video_ia: "Vídeo com IA", editar: "Vídeo editado" }[p.tipo] || "Vídeo") +
   ((p.resultado && p.resultado.video && p.resultado.video.titulo) ? ": " + p.resultado.video.titulo : "");
 function videosDe(pedidos) {
   const out = [];
   for (const p of pedidos) for (const c of (p.resultado && p.resultado.cortes) || []) if (c.estado === "pronto" && c.url) out.push({ ...c, pid: p.id, tipo: p.tipo, criado: p.criado });
   return out;
 }
-const TIPO = { cortes: "<u-i class=i-scissors></u-i> Corte", vitrine: "<u-i class=i-scissors></u-i> Corte", animacao: "<u-i class=i-sparkles></u-i> Animação", video_ia: "<u-i class=i-bot></u-i> IA", editar: "<u-i class=i-film></u-i> Editado" };
+const TIPO = { cortes: "<u-i class=i-scissors></u-i> Corte", vitrine: "<u-i class=i-scissors></u-i> Corte", manual: "<u-i class=i-scissors></u-i> Manual", animacao: "<u-i class=i-sparkles></u-i> Animação", video_ia: "<u-i class=i-bot></u-i> IA", editar: "<u-i class=i-film></u-i> Editado" };
 const cartaoVideo = (v) => `<a class="vcard" href="#/video/${v.pid}/${v.k}"><div class="tela">${v.capa_url ? `<img src="${v.capa_url}" alt="" loading="lazy">` : ""}
   ${v.nota ? `<span class="nota ${v.nota >= 85 ? "alta" : ""}"><u-i class=i-flame></u-i> ${v.nota}</span>` : ""}<span class="tipo">${TIPO[v.tipo] || ""}</span><span class="dur">${mmss(v.duracao)}</span></div>
   <div class="info"><b>${esc(v.gancho || v.titulo || "Vídeo")}</b></div></a>`;
@@ -329,10 +329,25 @@ async function usarVitrine(id, card) {
   });
 }
 
+// ---------------------------------------------------------------- opções de montagem (spec 47g): qualidade, legenda, título, enquadramento
+let OPCOES = null;
+async function opcoesMontagem() { if (!OPCOES) OPCOES = await api("/api/cortes/modelos"); return OPCOES; }
+const QUAL_TXT = { padrao: "Padrão", alta: "Alta" };
+// grupo de pílulas: [[codigo, nome]], valor atual; devolve HTML (ligar com ligarPilulas)
+const pilulas = (id, itens, atual) => `<div class="pilulas" id="${id}">${itens.map(([c, n]) => `<button type="button" class="pilula ${c === atual ? "sel" : ""}" data-v="${esc(c)}">${esc(n)}</button>`).join("")}</div>`;
+function ligarPilulas(id, cb) { $$(`#${id} .pilula`).forEach((b) => (b.onclick = () => { $$(`#${id} .pilula`).forEach((x) => x.classList.toggle("sel", x === b)); cb(b.dataset.v); })); }
+const qualidadeHTML = (o, atual) => `<div class="opcoes duas-col" id="qual">${o.qualidades.map((q) => `<button type="button" class="opcao ${q.codigo === atual ? "sel" : ""}" data-v="${q.codigo}"><span><b>${esc(q.nome)}</b><small>${esc(q.frase)}</small></span></button>`).join("")}</div>`;
+function ligarQualidade(cb) { $$("#qual .opcao").forEach((b) => (b.onclick = () => { $$("#qual .opcao").forEach((x) => x.classList.toggle("sel", x === b)); cb(b.dataset.v); })); }
+const legendasHTML = (o, atual, pos, cor) => `<div class="leg-grade" id="legm">${o.legendas.map((l) => `<button type="button" class="leg-op ${l.codigo === atual ? "sel" : ""}" data-v="${l.codigo}">
+  <img src="/api/legenda/previa/${l.codigo}.jpg?posicao=${pos}&cor=${encodeURIComponent(cor || "")}" alt="" loading="lazy"><span>${esc(l.nome)}</span></button>`).join("")}</div>`;
+function ligarLegendas(cb) { $$("#legm .leg-op").forEach((b) => (b.onclick = () => { $$("#legm .leg-op").forEach((x) => x.classList.toggle("sel", x === b)); cb(b.dataset.v); })); }
+function trocarPosicaoPrevias(pos, cor) { $$("#legm img").forEach((im) => { const u = new URL(im.src, location.href); u.searchParams.set("posicao", pos); if (cor) u.searchParams.set("cor", cor); im.src = u.pathname + u.search; }); }
+
 // ---------------------------------------------------------------- cortar
 async function telaCortar() {
-  let objetivo = "tiktok", quantos = CONTA.plano === "teste" ? 1 : 3, link = null, arquivo = null;
+  let objetivo = "tiktok", quantos = CONTA.plano === "teste" ? 1 : 3, link = null, arquivo = null, qualidade = CONTA.estilo.qualidade || "padrao";
   const lim = CONTA.plano === "teste" ? 1 : CONTA.restam_cortes;
+  const o = await opcoesMontagem();
   tela.innerHTML = `<h1>Cortar live ou vídeo</h1><p class="sub">Cola o link e a IA acha os melhores momentos.</p>
     <label class="campo">Cole o link<div class="grupo"><input class="input" id="url" inputmode="url" placeholder="youtube.com/… · twitch.tv/… · kick.com/…"><button class="btn" id="colar">Colar</button></div></label>
     <div id="info"></div>
@@ -342,10 +357,28 @@ async function telaCortar() {
       <button class="opcao" data-o="viral"><span class="ic"><u-i class=i-zap></u-i></span><span><b>Viralizar rápido</b><small>20 a 40 segundos</small></span></button>
       <button class="opcao" data-o="reels"><span class="ic"><u-i class=i-phone></u-i></span><span><b>Reels / Shorts</b><small>até 60 segundos</small></span></button></div>
     <h2>Quantos cortes?</h2><div class="pilulas" id="qtd">${[1, 3, 5, 10].map((n) => `<button class="pilula ${n === quantos ? "sel" : ""}" data-n="${n}" ${n > Math.max(1, lim) ? "data-cad=1" : ""}>${n}${n > Math.max(1, lim) ? '<span class="cad"><u-i class=i-lock></u-i></span>' : ""}</button>`).join("")}</div>
+    <h2>Como você quer os cortes? <span class="ajuda">(opcional)</span></h2>
+    <label class="campo"><textarea class="input" id="pedido" maxlength="300" rows="2" style="min-height:76px" placeholder="ex.: só quando ele fala de dinheiro"></textarea>
+      <span class="ajuda">A IA procura no vídeo o que você pediu. Se não achar, manda os melhores momentos.</span></label>
+    <div class="pilulas rolar" id="modelos">${o.modelos.map((m) => `<button type="button" class="pilula" data-t="${esc(m.texto)}">${esc(m.nome)}</button>`).join("")}</div>
+    <h2>Qualidade</h2>${qualidadeHTML(o, qualidade)}
     <h2>Seu estilo</h2><div class="card" style="display:flex;align-items:center;gap:12px"><span style="width:34px;height:34px;border-radius:10px;background:${esc(CONTA.estilo.cor)}"></span>
       <div style="flex:1"><b>@${esc(CONTA.estilo.arroba || "sem @")}</b><div class="ajuda">${CONTA.estilo.redes.join(" · ")}</div></div><a class="btn peq" href="#/estilo">Trocar</a></div>
+    <div class="card manual-cta"><div><b>Prefere escolher o trecho você mesmo?</b><div class="ajuda">Abre o vídeo, marca o começo e o fim (ou as frases) e a gente monta.</div></div>
+      <button class="btn" id="manual" type="button"><u-i class=i-film></u-i> Escolher eu mesmo</button></div>
     <div class="acao-fixa"><button class="btn pri bloco pulsa" id="ir"><u-i class=i-scissors></u-i> Cortar agora</button></div>`;
   const url = $("#url");
+  $$("#modelos .pilula").forEach((b) => (b.onclick = () => { $("#pedido").value = b.dataset.t; $$("#modelos .pilula").forEach((x) => x.classList.toggle("sel", x === b)); }));
+  ligarQualidade((v) => (qualidade = v));
+  $("#manual").onclick = async () => {
+    const b = $("#manual"); b.disabled = true;
+    try {
+      let p;
+      if (arquivo) { b.textContent = "Enviando o vídeo…"; p = await api(`/api/cortes/upload?manual=1`, { body: arquivo, headers: { "x-arquivo": arquivo.name } }); }
+      else { if (!url.value.trim()) throw new Error("Cola o link da live ou do vídeo primeiro."); p = await api("/api/manual/preparar", { json: { url: url.value.trim() } }); }
+      location.hash = (p.estado === "pronto" ? "#/manual/" : "#/pedido/") + p.id;
+    } catch (e) { toast(e.message, true); b.disabled = false; b.innerHTML = "<u-i class=i-film></u-i> Escolher eu mesmo"; }
+  };
   const ver = async () => {
     const v = url.value.trim(); link = null; if (!/^https?:\/\//.test(v)) { $("#info").innerHTML = ""; return; }
     $("#info").innerHTML = '<div class="esqueleto" style="height:74px;margin-top:10px"></div>';
@@ -367,10 +400,11 @@ async function telaCortar() {
       let p;
       if (arquivo) {
         btn.textContent = "Enviando o vídeo…";
-        p = await api(`/api/cortes/upload?objetivo=${objetivo}&quantos=${quantos}`, { body: arquivo, headers: { "x-arquivo": arquivo.name } });
+        const qs = new URLSearchParams({ objetivo, quantos, qualidade, pedido: $("#pedido").value.trim() });
+        p = await api(`/api/cortes/upload?${qs}`, { body: arquivo, headers: { "x-arquivo": arquivo.name } });
       } else {
         if (!url.value.trim()) throw new Error("Cola o link da live ou do vídeo.");
-        p = await api("/api/cortes", { json: { url: url.value.trim(), objetivo, quantos } });
+        p = await api("/api/cortes", { json: { url: url.value.trim(), objetivo, quantos, qualidade, pedido: $("#pedido").value.trim() } });
       }
       location.hash = "#/pedido/" + p.id;
     } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = " Cortar agora"; }
@@ -381,8 +415,10 @@ async function telaCortar() {
 let festejado = {};
 async function telaPedido(id) {
   const p = await api("/api/pedidos/" + id);
+  if (p.tipo === "preparar" && p.estado === "pronto") { location.replace("#/manual/" + id + (location.hash.split("?")[1] ? "?" + location.hash.split("?")[1] : "")); return; }
   const res = p.resultado || {}, cortes = res.cortes || [];
-  const etapas = p.tipo === "cortes" ? ["Li o vídeo", "Achei os melhores momentos", "Montando seus cortes"] : p.tipo === "animacao" ? ["Escrevi o roteiro", "Gravando a narração", "Animando as cenas"]
+  const etapas = p.tipo === "cortes" ? ["Li o vídeo", "Achei os melhores momentos", "Montando seus cortes"]
+    : p.tipo === "preparar" ? ["Lendo o vídeo", "Ouvindo a fala", "Abrindo o editor"] : p.tipo === "manual" ? ["Recebi os trechos", "Baixando os trechos", "Montando seu corte"] : p.tipo === "animacao" ? ["Escrevi o roteiro", "Gravando a narração", "Animando as cenas"]
     : p.tipo === "video_ia" ? ["Entendi o pedido", "Criando seu vídeo", "Colocando seu @"] : ["Recebi o vídeo", "Editando", "Finalizando"];
   const fase = p.estado === "pronto" ? 3 : p.estado === "montando" ? 2 : p.progresso >= 0.35 ? 1 : 0;
   const prontos = cortes.filter((c) => c.estado === "pronto");
@@ -394,6 +430,8 @@ async function telaPedido(id) {
     ${p.estado !== "pronto" && p.estado !== "erro" ? `<div class="etapas">${etapas.map((e, i) => `<div class="etapa ${i < fase ? "feita" : i === fase ? "agora" : ""}"><span class="b">${i < fase ? "<u-i class=i-check></u-i>" : ""}</span>${e}${i === fase && p.etapa && i === 2 && /de/.test(p.etapa) ? ` · ${esc(p.etapa)}` : ""}</div>`).join("")}</div>
       <p class="ajuda"><u-i class=i-timer></u-i> ${esc(p.estimativa || "uns 2 minutinhos")}</p>
       <div class="zap"><span><u-i class=i-phone></u-i> Pode fechar, te aviso no WhatsApp${CONTA.whatsapp ? "" : " (coloca seu número no Perfil)"}</span><button class="tg ${CONTA.estilo.avisar_whatsapp && CONTA.whatsapp ? "on" : ""}" id="tgzap" aria-label="Avisar no WhatsApp"></button></div>` : ""}
+    ${res.aviso ? `<div class="dica" style="margin-bottom:14px"><u-i class=i-bulb></u-i><div>${esc(res.aviso)}</div></div>` : ""}
+    ${res.pedido && !res.aviso ? `<p class="ajuda" style="margin-top:-6px">Você pediu: “${esc(res.pedido)}”</p>` : ""}
     ${res.previa && prontos.length ? `<div class="dica" style="margin-bottom:14px"> <div><b>Essa é sua prévia grátis.</b> Gostou? Pra baixar, postar e cortar mais, escolhe um plano.<br><button class="btn peq pri" style="margin-top:8px" onclick="paywall('Seu 1º vídeo viral está pronto  Pra baixar e postar, escolha um plano')">Ver planos</button></div></div>` : ""}
     <div id="cortes">${cortes.map((c, i) => cartaoCorte(p, c, i === 0 && cortes.length > 1)).join("")}</div>
     ${p.estado === "pronto" && p.tipo === "cortes" && !res.previa ? `<button class="btn bloco" id="mais-cortes">Quero mais cortes dessa live</button>` : ""}
@@ -469,6 +507,8 @@ async function telaVideo(pid, k) {
   if (!c || !c.url) { tela.innerHTML = '<div class="vazio"><div class="ic"><u-i class=i-film></u-i></div>Esse vídeo não está mais aqui.</div>'; return; }
   const leg = [c.legenda || "", (c.hashtags || []).join(" ")].filter(Boolean).join("\n\n");
   const editavel = p.tipo === "cortes" || p.tipo === "vitrine";
+  const ajustavel = editavel || p.tipo === "manual";
+  const o = await opcoesMontagem(), ed = { ...CONTA.estilo, qualidade: (p.entrada && p.entrada.qualidade) || CONTA.estilo.qualidade, ...(c.edicao || {}) };
   tela.innerHTML = `<a href="#/pedido/${pid}" class="ajuda">← Voltar</a><div class="duas" style="margin-top:12px">
     <div><div class="player"><video src="${c.url}" controls playsinline autoplay muted loop poster="${c.capa_url || ""}"></video></div>
       <div class="acoes3" style="max-width:420px;margin:12px auto 0"><button class="btn" id="ed-abrir">Editar</button><button class="btn" id="postar">Postar</button><button class="btn pri" id="baixar">⤓ Baixar</button></div></div>
@@ -480,17 +520,41 @@ async function telaVideo(pid, k) {
         ${editavel ? `<label class="campo">Título no topo (gancho)<input class="input" id="g" maxlength="60" value="${esc(c.gancho || "")}"></label>
         <div class="grupo"><label class="campo" style="flex:1">Tirar do começo (s)<input class="input" id="ai" type="number" min="0" max="30" value="0"></label>
         <label class="campo" style="flex:1">Tirar do fim (s)<input class="input" id="af" type="number" min="0" max="30" value="0"></label></div>
-        <label class="check"><input type="checkbox" id="lg" checked> Legenda ligada</label>
-        <button class="btn pri bloco" id="salvar">Salvar</button>` : `<p class="sub">Pra colocar legenda, título, @ ou esticar pra 1 minuto, abre no editor.</p><a class="btn pri bloco" href="#/editar?de=${pid}&k=${k}">Abrir no Editar meu vídeo</a>`}
+        <label class="check"><input type="checkbox" id="lg" ${ed.legenda === false ? "" : "checked"}> Legenda ligada</label>
+        <h3>Título</h3>${pilulas("pos", o.posicoes.map((x) => [x.codigo, x.nome]), ed.posicao_titulo || "cima")}
+        <h3>Cor</h3><div class="pilulas" id="corx">${Object.entries(MOLDURAS).map(([k, cc]) => `<button type="button" class="pilula cor ${cc === ed.cor ? "sel" : ""}" data-v="${cc}" aria-label="${k}"><i style="background:${cc}"></i></button>`).join("")}</div>
+        <h3>Legenda</h3>${legendasHTML(o, ed.modelo_legenda || "karaoke", ed.posicao_titulo || "cima", ed.cor)}
+        <h3>Enquadramento</h3>${pilulas("enq", o.enquadramentos.map((x) => [x.codigo, x.nome]), ed.enquadramento || "auto")}
+        <h3>Qualidade</h3>${pilulas("qed", o.qualidades.map((x) => [x.codigo, `${x.nome} · ${x.codigo === "alta" ? "1080p" : "720p"}`]), ed.qualidade || "padrao")}
+        <button class="btn pri bloco" id="salvar" style="margin-top:16px">Salvar</button>` : `<p class="sub">Pra colocar legenda, título, @ ou esticar pra 1 minuto, abre no editor.</p><a class="btn pri bloco" href="#/editar?de=${pid}&k=${k}">Abrir no Editar meu vídeo</a>`}
+        ${ajustavel ? `<button class="btn bloco" id="ajustar" style="margin-top:10px"><u-i class=i-scissors></u-i> Ajustar o trecho no modo manual</button>` : ""}
       </div></div></div>`;
   $("#baixar").onclick = () => baixar(c.url);
+  const aj = $("#ajustar");
+  if (aj) aj.onclick = async () => {
+    aj.disabled = true;
+    try { const n = await api("/api/manual/preparar", { json: { de: pid } }); location.hash = (n.estado === "pronto" ? "#/manual/" : "#/pedido/") + n.id + `?ajuste=${pid}.${k}`; }
+    catch (e) { toast(e.message, true); aj.disabled = false; }
+  };
+  if (editavel) {
+    ligarPilulas("pos", (v) => { ed.posicao_titulo = v; trocarPosicaoPrevias(v, ed.cor); });
+    ligarPilulas("corx", (v) => { ed.cor = v; trocarPosicaoPrevias(ed.posicao_titulo || "cima", v); });
+    ligarLegendas((v) => (ed.modelo_legenda = v));
+    ligarPilulas("enq", (v) => (ed.enquadramento = v));
+    ligarPilulas("qed", (v) => (ed.qualidade = v));
+  }
   $("#postar").onclick = () => postar(`${pid}/${k}`);
   $("#copiar").onclick = async () => { try { await navigator.clipboard.writeText($("#leg").value); toast("Legenda copiada "); } catch { $("#leg").select(); } };
   $("#ed-abrir").onclick = () => { $("#editor").classList.toggle("oculto"); $("#editor").scrollIntoView({ behavior: "smooth" }); };
   const s = $("#salvar");
   if (s) s.onclick = async () => {
     s.disabled = true; s.textContent = "Preparando seu vídeo…";
-    try { await api(`/api/pedidos/${pid}/cortes/${k}/editar`, { json: { gancho: $("#g").value, aparar_inicio: +$("#ai").value || 0, aparar_fim: +$("#af").value || 0, legenda: $("#lg").checked } }); toast("Salvo "); rotear(); }
+    try {
+      const rp = await api(`/api/pedidos/${pid}/cortes/${k}/editar`, { json: { gancho: $("#g").value, aparar_inicio: +$("#ai").value || 0, aparar_fim: +$("#af").value || 0, legenda: $("#lg").checked,
+        posicao_titulo: ed.posicao_titulo, cor: ed.cor, modelo_legenda: ed.modelo_legenda, enquadramento: ed.enquadramento, qualidade: ed.qualidade } });
+      const cc = (((rp || {}).resultado || {}).cortes || []).find((x) => x.k === +k) || {};
+      toast(cc.aviso || "Salvo ", !!cc.aviso); rotear();
+    }
     catch (e) { toast(e.message, true); s.disabled = false; s.textContent = "Salvar"; }
   };
 }
@@ -776,19 +840,202 @@ async function telaPerfil() {
   $("#sair").onclick = async () => { await api("/api/sair", { method: "POST" }); CONTA = null; location.hash = "#/entrar"; };
 }
 async function telaEstilo() {
-  const e = CONTA.estilo;
+  const e = CONTA.estilo, o = await opcoesMontagem();
   tela.innerHTML = `<a href="#/perfil" class="ajuda">← Perfil</a><h1>Meu estilo</h1><p class="sub">Vale pra todos os vídeos novos.</p>
     <label class="campo">Seu @<input class="input" id="arroba" value="${esc(e.arroba ? "@" + e.arroba : "")}"></label>
     <h2>Onde você posta</h2><div class="pilulas" id="redes">${[["tiktok", "TikTok"], ["instagram", "Instagram"], ["youtube", "YouTube Shorts"]].map(([c, n]) => `<button class="pilula ${e.redes.includes(c) ? "sel" : ""}" data-c="${c}">${n}</button>`).join("")}</div>
     <h2>Cor</h2><div class="moldura" id="mold">${Object.entries(MOLDURAS).map(([k, c]) => `<button data-m="${k}" class="${e.moldura === k ? "sel" : ""}"><span style="background:${c};color:#000">GANCHO <u-i class=i-flame></u-i></span><em>@${esc(e.arroba || "seuperfil")}</em></button>`).join("")}</div>
     <label class="check" style="margin-top:16px"><input type="checkbox" id="leg" ${e.legenda ? "checked" : ""}> Legenda palavra a palavra</label>
+    <h2>Modelo de legenda</h2>${legendasHTML(o, e.modelo_legenda || "karaoke", e.posicao_titulo || "cima", e.cor)}
+    <h2>Título no vídeo</h2>${pilulas("pos", o.posicoes.map((x) => [x.codigo, x.nome]), e.posicao_titulo || "cima")}
+    <h2>Enquadramento</h2>${pilulas("enq", o.enquadramentos.map((x) => [x.codigo, x.nome]), e.enquadramento || "auto")}
+    <h2>Qualidade de sempre</h2>${qualidadeHTML(o, e.qualidade || "padrao")}
     <div class="acao-fixa"><button class="btn pri bloco" id="salvar">Salvar estilo</button></div>`;
+  const kit = { modelo_legenda: e.modelo_legenda || "karaoke", posicao_titulo: e.posicao_titulo || "cima", enquadramento: e.enquadramento || "auto", qualidade: e.qualidade || "padrao" };
+  ligarLegendas((v) => (kit.modelo_legenda = v)); ligarPilulas("pos", (v) => { kit.posicao_titulo = v; trocarPosicaoPrevias(v, e.cor); });
+  ligarPilulas("enq", (v) => (kit.enquadramento = v)); ligarQualidade((v) => (kit.qualidade = v));
   let m = e.moldura;
   $$("#redes .pilula").forEach((b) => (b.onclick = () => b.classList.toggle("sel")));
   $$("#mold button").forEach((b) => (b.onclick = () => { m = b.dataset.m; $$("#mold button").forEach((x) => x.classList.toggle("sel", x === b)); }));
   $("#salvar").onclick = async () => {
-    try { CONTA = await api("/api/estilo", { json: { arroba: $("#arroba").value, redes: $$("#redes .sel").map((b) => b.dataset.c), moldura: m, legenda: $("#leg").checked } }); toast("Estilo salvo "); history.back(); }
+    try { CONTA = await api("/api/estilo", { json: { arroba: $("#arroba").value, redes: $$("#redes .sel").map((b) => b.dataset.c), moldura: m, legenda: $("#leg").checked, ...kit } }); toast("Estilo salvo "); history.back(); }
     catch (er) { toast(er.message, true); }
+  };
+}
+
+// ---------------------------------------------------------------- modo manual (spec 47g M): escolher o trecho como num editor
+let YT_API = null;
+function carregarYT() {
+  if (YT_API) return YT_API;
+  YT_API = new Promise((ok) => {
+    if (window.YT && window.YT.Player) return ok(window.YT);
+    window.onYouTubeIframeAPIReady = () => ok(window.YT);
+    const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc);
+  });
+  return YT_API;
+}
+const hms = (s) => { s = Math.max(0, s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = Math.floor(s % 60); return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+async function telaManual(pid) {
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  const p = await api("/api/pedidos/" + pid);
+  if (p.estado !== "pronto") { location.replace("#/pedido/" + pid); return; }
+  const chave = p.resultado.chave;
+  const [d, o] = await Promise.all([api("/api/manual/dados?chave=" + encodeURIComponent(chave)), opcoesMontagem()]);
+  const DUR = d.duracao || d.ondas.length || 60;
+  const st = { trechos: [], sel: -1, marca: null, v0: 0, span: Math.min(DUR, 120), t: 0, enq: CONTA.estilo.enquadramento || "auto", rx: 0.5,
+    qualidade: CONTA.estilo.qualidade || "padrao", modelo: CONTA.estilo.modelo_legenda || "karaoke", pos: CONTA.estilo.posicao_titulo || "cima", de: null, k: null };
+  // ajuste de um corte que o cliente já tem: abre com o trecho dele marcado
+  if (q.get("ajuste")) {
+    const [dp, dk] = q.get("ajuste").split(".");
+    try {
+      const orig = await api("/api/pedidos/" + dp), c = ((orig.resultado || {}).cortes || []).find((x) => x.k === +dk);
+      if (c) {
+        st.de = dp; st.k = +dk;
+        st.trechos = c.trechos ? c.trechos.map((x) => [x[0], x[1]]) : [[(c.origem || c).inicio ?? c.inicio, (c.origem || c).fim ?? c.fim]];
+        st.trechos = st.trechos.filter((x) => x[0] != null && x[1] > x[0]); st.sel = st.trechos.length ? 0 : -1;
+        st.gancho = c.gancho || "";
+        // o ajuste mantém o que o corte já tinha (qualidade, legenda, título, enquadramento), não o estilo da conta
+        const ed0 = c.edicao || {}, en0 = (orig.entrada || {});
+        st.qualidade = ed0.qualidade || c.qualidade || en0.qualidade || st.qualidade;
+        st.modelo = ed0.modelo_legenda || st.modelo; st.pos = ed0.posicao_titulo || st.pos;
+        if (ed0.enquadramento) st.enq = ed0.enquadramento;
+        if (ed0.recorte_x != null) st.rx = +ed0.recorte_x; if (st.trechos[0]) { st.span = Math.min(DUR, Math.max(60, (st.trechos.at(-1)[1] - st.trechos[0][0]) * 1.6)); st.v0 = Math.max(0, st.trechos[0][0] - st.span * 0.2); }
+      }
+    } catch {}
+  }
+  tela.innerHTML = `<a href="#/cortar" class="ajuda">← Voltar</a>
+    <h1 style="margin-bottom:4px">Escolher o trecho</h1><p class="sub">${esc(d.titulo)}${d.canal ? " · " + esc(d.canal) : ""} · ${hms(DUR)}</p>
+    <div class="man">
+      <div class="man-video"><div class="man-tela" id="mtela">${d.youtube ? '<div id="ytp"></div>' : d.video_url ? `<video id="vid" src="${d.video_url}" playsinline controls preload="metadata"></video>`
+        : `<div class="man-sem">${d.capa ? `<img src="${esc(d.capa)}" alt="">` : ""}<span>Sem prévia do vídeo: use as ondas do som e a transcrição.</span></div>`}
+        <div class="man-recorte oculto" id="rec"><i></i></div></div>
+        <div class="man-ctrl"><button class="btn peq" id="b-ini" type="button">[ Início aqui</button><button class="btn peq" id="b-fim" type="button">Fim aqui ]</button>
+          <button class="btn peq" id="b-30" type="button">+ 30 s daqui</button><span class="esp"></span><span class="ajuda" id="tempo">0:00</span></div>
+        <div class="man-linha"><button class="btn peq" id="zmenos" type="button" aria-label="Afastar">−</button><canvas id="tl" height="96"></canvas><button class="btn peq" id="zmais" type="button" aria-label="Aproximar">+</button></div>
+        <input type="range" id="rolar" min="0" max="1000" value="0" aria-label="Rolar a linha do tempo">
+        <div id="lista" class="man-trechos"></div>
+      </div>
+      <div class="man-lado">
+        ${d.transcricao ? `<h2 style="margin-top:0">Transcrição</h2><p class="ajuda" style="margin-top:-6px">Toca na primeira e na última frase do trecho. O tempo à esquerda leva o vídeo até ali.</p>
+          <input class="input" id="busca" placeholder="Buscar uma palavra"><div class="man-frases" id="frases"></div>`
+          : '<div class="dica"><u-i class=i-bulb></u-i><div>Esse vídeo não tem transcrição. Marque o trecho pelo vídeo e pelas ondas do som.</div></div>'}
+        <h2>Título no topo</h2><input class="input" id="g" maxlength="60" placeholder="ex.: ELE NÃO ESPERAVA ISSO" value="${esc(st.gancho || "")}">
+        <h2>Enquadramento</h2>${pilulas("enq", [...o.enquadramentos.map((x) => [x.codigo, x.nome]), ["manual", "Arrastar o recorte"]], st.enq)}
+        <p class="ajuda oculto" id="enq-dica">Arraste o retângulo no vídeo: é o que aparece no celular.</p>
+        <h2>Legenda</h2>${legendasHTML(o, st.modelo, st.pos, CONTA.estilo.cor)}
+        <h2>Título</h2>${pilulas("pos", o.posicoes.map((x) => [x.codigo, x.nome]), st.pos)}
+        <h2>Qualidade</h2>${qualidadeHTML(o, st.qualidade)}
+        <label class="check" style="margin-top:12px"><input type="checkbox" id="lg" ${CONTA.estilo.legenda === false ? "" : "checked"}> Legenda ligada</label>
+      </div>
+    </div>
+    <div class="acao-fixa"><button class="btn pri bloco" id="gerar">Gerar corte</button></div>`;
+  // ---- player
+  let player = null;
+  const agora = () => { try { return player ? (player.getCurrentTime ? player.getCurrentTime() : player.currentTime) || 0 : st.t; } catch { return st.t; } };
+  const ir = (t) => { st.t = Math.max(0, Math.min(DUR, t)); try { if (player && player.seekTo) player.seekTo(st.t, true); else if (player) player.currentTime = st.t; } catch {} desenhar(); };
+  if (d.youtube) carregarYT().then((YT) => { if (!$("#ytp")) return; player = new YT.Player("ytp", { videoId: d.youtube, width: "100%", height: "100%", playerVars: { playsinline: 1, rel: 0, modestbranding: 1 } }); });
+  else if ($("#vid")) player = $("#vid");
+  // ---- recorte arrastável (enquadramento manual)
+  const rec = $("#rec"), mt = $("#mtela");
+  const posRec = () => { const W = mt.clientWidth, H = mt.clientHeight, w = H * 9 / 16; rec.style.width = w + "px"; rec.style.left = Math.max(0, Math.min(W - w, st.rx * W - w / 2)) + "px"; };
+  rec.onpointerdown = (e) => { e.preventDefault(); rec.setPointerCapture(e.pointerId); const W = mt.clientWidth, x0 = e.clientX, r0 = st.rx;
+    rec.onpointermove = (ev) => { st.rx = Math.max(0, Math.min(1, r0 + (ev.clientX - x0) / W)); posRec(); }; rec.onpointerup = () => (rec.onpointermove = null); };
+  const mostrarRec = () => { rec.classList.toggle("oculto", st.enq !== "manual"); $("#enq-dica").classList.toggle("oculto", st.enq !== "manual"); posRec(); };
+  window.addEventListener("resize", posRec);
+  // ---- linha do tempo
+  const cv = $("#tl"), cx = cv.getContext("2d"), frases = d.frases || [];
+  const snap = (t, lado) => { let m = null, dm = 1.6; for (const f of frases) { const x = lado === "ini" ? f.a : f.b; const dd = Math.abs(x - t); if (dd < dm) { dm = dd; m = x; } } return m == null ? t : m; };
+  const px = (t) => ((t - st.v0) / st.span) * cv.clientWidth, tt = (x) => st.v0 + (x / cv.clientWidth) * st.span;
+  function desenhar() {
+    const W = cv.clientWidth, H = 96, r = devicePixelRatio || 1;
+    if (cv.width !== Math.round(W * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r); }
+    cx.setTransform(r, 0, 0, r, 0, 0); cx.clearRect(0, 0, W, H);
+    cx.fillStyle = "#170d26"; cx.fillRect(0, 0, W, H);
+    // trechos
+    st.trechos.forEach(([a, b], i) => { const x1 = px(a), x2 = px(b); if (x2 < 0 || x1 > W) return; cx.fillStyle = i === st.sel ? "rgba(255,45,149,.38)" : "rgba(255,45,149,.2)"; cx.fillRect(x1, 0, x2 - x1, H); });
+    // ondas (1 valor por segundo)
+    const ond = d.ondas, passo = Math.max(1, Math.floor(st.span / W));
+    cx.fillStyle = "#8a74a3";
+    for (let x = 0; x < W; x += 2) { const s0 = Math.floor(tt(x)); if (s0 < 0 || s0 >= ond.length) continue; let v = 0; for (let k = 0; k < passo; k++) v = Math.max(v, ond[s0 + k] || 0); const h = 6 + v * (H - 30); cx.fillRect(x, (H - h) / 2, 1.5, h); }
+    // alças por cima das ondas (senão o cliente não vê onde arrastar)
+    st.trechos.forEach(([a, b]) => { const x1 = px(a), x2 = px(b); if (x2 < 0 || x1 > W) return;
+      cx.fillStyle = "#ff2d95"; cx.fillRect(x1 - 2, 0, 4, H); cx.fillRect(x2 - 2, 0, 4, H); cx.fillRect(x1 - 7, H / 2 - 14, 14, 28); cx.fillRect(x2 - 7, H / 2 - 14, 14, 28);
+      cx.fillStyle = "#fff"; cx.fillRect(x1 - 1, H / 2 - 8, 2, 16); cx.fillRect(x2 - 1, H / 2 - 8, 2, 16); });
+    // régua
+    cx.fillStyle = "#c9b6dc"; cx.font = "11px Inter, sans-serif"; const marca = [1, 5, 10, 30, 60, 300, 600, 1800, 3600].find((m) => st.span / m <= 8) || 3600;
+    for (let t = Math.ceil(st.v0 / marca) * marca; t <= st.v0 + st.span; t += marca) { const x = px(t); cx.fillRect(x, H - 10, 1, 10); cx.fillText(hms(t), x + 3, H - 2); }
+    if (st.marca != null) { cx.fillStyle = "#19e3ff"; cx.fillRect(px(st.marca) - 1, 0, 2, H); }
+    cx.fillStyle = "#fff"; cx.fillRect(px(st.t) - 1, 0, 2, H);
+    $("#rolar").value = DUR > st.span ? Math.round((st.v0 / (DUR - st.span)) * 1000) : 0;
+    $("#tempo").textContent = hms(st.t) + " / " + hms(DUR);
+  }
+  function lista() {
+    const tot = st.trechos.reduce((a, [x, y]) => a + (y - x), 0);
+    $("#lista").innerHTML = st.trechos.length ? st.trechos.map(([a, b], i) => `<button type="button" class="pilula ${i === st.sel ? "sel" : ""}" data-i="${i}">${hms(a)}–${hms(b)} · ${Math.round(b - a)} s</button>`).join("")
+      + `<button type="button" class="pilula" id="tirar" ${st.sel < 0 ? "disabled" : ""}>Remover</button><span class="ajuda ${tot < 5 || tot > 180 ? "erro-txt" : ""}">Total ${Math.round(tot)} s ${tot < 5 ? "(mínimo 5 s)" : tot > 180 ? "(máximo 3 min)" : ""}</span>`
+      : '<span class="ajuda">Nenhum trecho ainda. Toque em "[ Início aqui" e depois em "Fim aqui ]", ou marque as frases na transcrição.</span>';
+    $$("#lista [data-i]").forEach((b) => (b.onclick = () => { st.sel = +b.dataset.i; ir(st.trechos[st.sel][0]); lista(); }));
+    const t = $("#tirar"); if (t) t.onclick = () => { if (st.sel >= 0) { st.trechos.splice(st.sel, 1); st.sel = -1; lista(); desenhar(); } };
+    desenhar();
+  }
+  const juntar = () => { st.trechos.sort((x, y) => x[0] - y[0]); const out = []; for (const t of st.trechos) { if (out.length && t[0] <= out.at(-1)[1]) out.at(-1)[1] = Math.max(out.at(-1)[1], t[1]); else out.push(t); } st.trechos = out; };
+  const novo = (a, b) => { a = snap(Math.max(0, a), "ini"); b = snap(Math.min(DUR, b), "fim"); if (b - a < 1) return toast("O trecho ficou curto demais", true); st.trechos.push([a, b]); juntar(); st.sel = st.trechos.findIndex((x) => x[0] <= a && x[1] >= b);
+    // leva a linha do tempo e o vídeo até o trecho novo (quem marcou pela transcrição não estava vendo esse ponto)
+    if (a < st.v0 || b > st.v0 + st.span) { st.span = Math.min(DUR, Math.max(st.span, (b - a) * 2)); st.v0 = Math.max(0, Math.min(DUR - st.span, a - (st.span - (b - a)) / 2)); }
+    ir(a); lista(); };
+  $("#b-ini").onclick = () => { st.marca = agora(); desenhar(); toast("Início marcado. Agora toque em Fim aqui."); };
+  $("#b-fim").onclick = () => { const t = agora(); if (st.marca == null) return toast("Marque o início primeiro", true); const [a, b] = [Math.min(st.marca, t), Math.max(st.marca, t)]; st.marca = null; novo(a, b); };
+  $("#b-30").onclick = () => { const t = agora(); novo(t, t + 30); };
+  // zoom e rolagem
+  const zoom = (f) => { const c = st.v0 + st.span / 2; st.span = Math.max(10, Math.min(DUR, st.span * f)); st.v0 = Math.max(0, Math.min(DUR - st.span, c - st.span / 2)); desenhar(); };
+  $("#zmenos").onclick = () => zoom(2); $("#zmais").onclick = () => zoom(0.5);
+  $("#rolar").oninput = (e) => { st.v0 = (DUR - st.span) * (+e.target.value / 1000); desenhar(); };
+  cv.onwheel = (e) => { e.preventDefault(); if (e.ctrlKey || Math.abs(e.deltaY) > Math.abs(e.deltaX)) zoom(e.deltaY > 0 ? 1.25 : 0.8); else { st.v0 = Math.max(0, Math.min(DUR - st.span, st.v0 + (e.deltaX / cv.clientWidth) * st.span)); desenhar(); } };
+  // arrastar: alça do trecho muda a borda; no vazio rola; toque rápido leva o vídeo até ali
+  cv.onpointerdown = (e) => {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left; cv.setPointerCapture(e.pointerId);
+    let alvo = null;
+    st.trechos.forEach(([a, b], i) => { if (Math.abs(px(a) - x) < 14) alvo = { i, lado: 0 }; else if (Math.abs(px(b) - x) < 14) alvo = { i, lado: 1 }; });
+    const x0 = x, v00 = st.v0; let mexeu = false;
+    cv.onpointermove = (ev) => { const xx = ev.clientX - r.left; if (Math.abs(xx - x0) > 4) mexeu = true;
+      if (alvo) { const tr = st.trechos[alvo.i]; tr[alvo.lado] = Math.max(0, Math.min(DUR, tt(xx))); if (tr[1] - tr[0] < 1) tr[alvo.lado] = tr[1 - alvo.lado] + (alvo.lado ? 1 : -1); st.sel = alvo.i; desenhar(); }
+      else { st.v0 = Math.max(0, Math.min(DUR - st.span, v00 - ((xx - x0) / cv.clientWidth) * st.span)); desenhar(); } };
+    cv.onpointerup = (ev) => { cv.onpointermove = null;
+      if (alvo) { const tr = st.trechos[alvo.i]; tr[alvo.lado] = snap(tr[alvo.lado], alvo.lado ? "fim" : "ini"); juntar(); lista(); ir(tr[0]); }
+      else if (!mexeu) { const t = tt(ev.clientX - r.left), i = st.trechos.findIndex(([a, b]) => t >= a && t <= b); st.sel = i; ir(t); lista(); } };
+  };
+  // transcrição: 1º toque = começo, 2º toque = fim
+  let fIni = null;
+  const pintarFrases = (filtro = "") => {
+    const el = $("#frases"); if (!el) return;
+    const f = filtro.trim().toLowerCase();
+    el.innerHTML = frases.map((x, i) => (!f || x.t.toLowerCase().includes(f)) ? `<div class="fr ${fIni === i ? "ini" : ""} ${st.trechos.some(([a, b]) => x.a >= a - 0.3 && x.b <= b + 0.3) ? "dentro" : ""}" data-i="${i}">
+      <button type="button" class="ir" data-t="${x.a}">${hms(x.a)}</button><span>${esc(x.t)}</span></div>` : "").join("") || '<p class="ajuda">Nada encontrado.</p>';
+    $$("#frases .ir").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); ir(+b.dataset.t); }));
+    $$("#frases .fr").forEach((b) => (b.onclick = () => { const i = +b.dataset.i;
+      if (fIni == null) { fIni = i; toast("Agora toque na última frase do trecho"); }
+      else { const [a, z] = [Math.min(fIni, i), Math.max(fIni, i)]; fIni = null; novo(frases[a].a, frases[z].b); }
+      pintarFrases($("#busca").value); }));
+  };
+  if ($("#busca")) { let tm; $("#busca").oninput = () => { clearTimeout(tm); tm = setTimeout(() => pintarFrases($("#busca").value), 200); }; pintarFrases(); }
+  // opções
+  ligarPilulas("enq", (v) => { st.enq = v; mostrarRec(); });
+  ligarLegendas((v) => (st.modelo = v)); ligarPilulas("pos", (v) => { st.pos = v; trocarPosicaoPrevias(v, CONTA.estilo.cor); }); ligarQualidade((v) => (st.qualidade = v));
+  mostrarRec(); lista();
+  // ponteiro acompanha o vídeo
+  const laco = () => { if (!document.body.contains(cv)) return; const t = agora(); if (player && Math.abs(t - st.t) > 0.05) { st.t = t; if (t < st.v0 || t > st.v0 + st.span) st.v0 = Math.max(0, Math.min(DUR - st.span, t - st.span * 0.1)); desenhar(); } requestAnimationFrame(laco); };
+  requestAnimationFrame(laco);
+  new ResizeObserver(() => { desenhar(); posRec(); }).observe(cv);
+  $("#gerar").onclick = async () => {
+    const b = $("#gerar"); const tot = st.trechos.reduce((a, [x, y]) => a + (y - x), 0);
+    if (!st.trechos.length) return toast("Marque pelo menos um trecho", true);
+    if (tot < 5 || tot > 180) return toast("O corte precisa ter entre 5 segundos e 3 minutos", true);
+    b.disabled = true; b.textContent = "Enviando…";
+    try {
+      const n = await api("/api/manual/gerar", { json: { chave, trechos: st.trechos, gancho: $("#g").value, qualidade: st.qualidade, modelo_legenda: st.modelo, posicao_titulo: st.pos,
+        enquadramento: st.enq, recorte_x: st.rx, legenda: $("#lg").checked, de: st.de } });
+      location.hash = "#/pedido/" + n.id;
+    } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = "Gerar corte"; }
   };
 }
 

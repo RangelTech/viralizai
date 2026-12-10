@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import random
+import re
 import subprocess
 from pathlib import Path
 
@@ -20,23 +21,51 @@ from app.pipeline import H, W, _seguir_rosto, duracao
 log = logging.getLogger("viralizai.montar")
 MARGEM = 3.0
 
+# Qualidade escolhida pelo cliente (spec 47g Q1). "padrao" é o caminho de sempre, sem nenhuma mudança.
+QUALIDADES = {"padrao": {"w": W, "h": H, "altura": 720}, "alta": {"w": 1080, "h": 1920, "altura": 1080}}
+PRESET_ALTA, CRF_ALTA = "veryfast", "20"  # medido em 47g §9 (medium: 2x mais lento, mesma imagem); ajustável por env
+ENQUADRAMENTOS = ("auto", "rosto", "centro", "desfocado", "dividida", "manual")
+
+
+def qualidade_de(perfil: dict | None) -> str:
+    q = (perfil or {}).get("qualidade")
+    return q if q in QUALIDADES else "padrao"
+
+
+def layout_de(corte: dict, perfil: dict | None) -> str:
+    """Enquadramento: "auto" segue o tipo do vídeo (rosto em podcast/react, fundo desfocado em gameplay); o cliente pode trocar."""
+    e = (perfil or {}).get("enquadramento") or "auto"
+    if e == "manual":
+        try:
+            return f"x{min(1.0, max(0.0, float((perfil or {}).get('recorte_x')))):.3f}"
+        except (TypeError, ValueError):
+            e = "auto"
+    if e in ("rosto", "centro", "desfocado", "dividida"):
+        return e
+    return corte.get("tipo") or "auto"
+
+
+def _nome(layout: str) -> str:
+    return re.sub(r"[^\w.-]", "_", layout)
+
 
 def pasta_corte(pasta_fonte: Path, ini: float, fim: float) -> Path:
     return pasta_fonte / "cortes" / f"{ini:.2f}_{fim:.2f}".replace(".", "-")
 
 
-def garantir_trecho(s: dict, pasta_fonte: Path, ini: float, fim: float, cfg) -> tuple[Path, float]:
-    """-> (arquivo do trecho, tempo do vídeo original no segundo 0 do arquivo). Cache em trecho.json.
+def garantir_trecho(s: dict, pasta_fonte: Path, ini: float, fim: float, cfg, qualidade: str = "padrao") -> tuple[Path, float]:
+    """-> (arquivo do trecho, tempo do vídeo original no segundo 0 do arquivo). Cache em trecho.json (trecho_alta.json na Alta).
     Trava por trecho: 3 clientes pedindo o mesmo corte ao mesmo tempo = 1 download (os outros esperam)."""
     from app.motor.analise import trava
     pc = pasta_corte(pasta_fonte, ini, fim)
     pc.mkdir(parents=True, exist_ok=True)
-    meta = pc / "trecho.json"
-    arq = pc / "trecho.mp4"
+    suf = "" if qualidade == "padrao" else "_" + qualidade
+    meta = pc / f"trecho{suf}.json"
+    arq = pc / f"trecho{suf}.mp4"
     with trava("trecho:" + str(pc)):
         if meta.exists() and arq.exists():
             return arq, json.loads(meta.read_text())["desloc"]
-        tmp = pc / "trecho.baixando.mp4"
+        tmp = pc / f"trecho{suf}.baixando.mp4"
         local = s.get("arquivo_local")
         if local:  # upload: corta do arquivo do cliente
             a = max(0.0, ini - MARGEM)
@@ -47,7 +76,7 @@ def garantir_trecho(s: dict, pasta_fonte: Path, ini: float, fim: float, cfg) -> 
             desloc = a
         else:
             from app.motor import trecho
-            desloc = trecho.baixar(s["url"], ini, fim, tmp, cfg, MARGEM)["desloc"]
+            desloc = trecho.baixar(s["url"], ini, fim, tmp, cfg, MARGEM, QUALIDADES[qualidade]["altura"])["desloc"]
         _conferir(tmp)
         tmp.replace(arq)
         meta.write_text(json.dumps({"desloc": desloc}))
@@ -64,35 +93,81 @@ def _conferir(arq: Path) -> None:
 
 def invalidar_trecho(pasta_fonte: Path, ini: float, fim: float) -> None:
     pc = pasta_corte(pasta_fonte, ini, fim)
-    for n in ("trecho.json", "trecho.mp4"):
-        (pc / n).unlink(missing_ok=True)
-    for f in list(pc.glob("filtro_*.txt")) + list(pc.glob("vertical_*.mp4")):
+    for f in list(pc.glob("trecho*.json")) + list(pc.glob("trecho*.mp4")) + list(pc.glob("filtro_*.txt")) + list(pc.glob("vertical_*.mp4")):
         f.unlink(missing_ok=True)
 
 
-def _filtro_trecho(origem: Path, layout: str = "auto") -> str:
-    """Filtro 9:16 sobre o TRECHO INTEIRO (tempo t do trecho), guardado em filtro_<layout>.txt: o rastreio de rosto roda 1 vez."""
-    cache = origem.parent / f"filtro_{layout}.txt"
+def _filtro_trecho(origem: Path, layout: str = "auto", saida: tuple[int, int] = (W, H)) -> str:
+    """Filtro 9:16 sobre o TRECHO INTEIRO (tempo t do trecho), guardado em filtro_<layout>.txt: o rastreio de rosto roda 1 vez.
+    `saida` = tamanho final (720x1280 no Padrão, 1080x1920 na Alta, com escala lanczos)."""
+    padrao = tuple(saida) == (W, H)
+    cache = origem.parent / (f"filtro_{_nome(layout)}.txt" if padrao else f"filtro_{_nome(layout)}_{saida[0]}x{saida[1]}.txt")
     if cache.exists():
         return cache.read_text(encoding="utf-8")
     from app.pipeline import tamanho_video
+    sw, sh = saida
+    lz = "" if padrao else ":flags=lanczos"
     w, h = tamanho_video(str(origem))
+    cw = int(h * 9 / 16) // 2 * 2
+    f = None
     if h and w and h >= w:
-        f = f"[0:v]fps=30,scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[v0]"
-    elif h and w and layout in ("rosto", "podcast", "react") and (pos := _seguir_rosto(str(origem), 0.0, duracao(origem), [], w, h)):
+        f = f"[0:v]fps=30,scale={sw}:{sh}:force_original_aspect_ratio=increase{lz},crop={sw}:{sh},setsar=1[v0]"
+    elif h and w and layout == "centro" and cw < w:
+        f = f"[0:v]fps=30,crop={cw}:{h}:{(w - cw) // 2}:0,scale={sw}:{sh}{lz},setsar=1[v0]"
+    elif h and w and layout.startswith("x") and cw < w:  # recorte arrastado pelo cliente (modo manual)
+        x = max(0, min(w - cw, int(float(layout[1:]) * w - cw / 2)))
+        f = f"[0:v]fps=30,crop={cw}:{h}:{x}:0,scale={sw}:{sh}{lz},setsar=1[v0]"
+    elif h and w and layout == "dividida":
+        f = _filtro_dividida(origem, w, h, sw, sh, lz)
+        if f is None:  # sem 2 pessoas juntas na imagem: segue o rosto, e o cliente é avisado (aviso_enquadramento)
+            (origem.parent / AVISO_DIVIDIDA).touch()
+    if f is None and h and w and layout in ("rosto", "podcast", "react", "dividida") and (
+            pos := _seguir_rosto(str(origem), 0.0, duracao(origem), [], w, h, (sw, sh), lz)):
         f = pos.replace("[0:v]", "[0:v]fps=30,", 1)
-    else:  # gameplay horizontal: fundo desfocado (calculado em 180x320, 16x mais barato) + jogo no meio, maior
-        f = (f"[0:v]fps=30,split[a][b];[a]scale=180:320:force_original_aspect_ratio=increase,crop=180:320,boxblur=6:1,scale={W}:{H},eq=brightness=-0.12[fundo];"
-             f"[b]crop='min(iw,ih*3/4)':ih,scale={W}:{int(W * 4 / 3)}[frente];[fundo][frente]overlay=(W-w)/2:(H-h)/2-70,setsar=1[v0]")
+    if f is None:  # gameplay horizontal: fundo desfocado (calculado em 180x320, 16x mais barato) + jogo no meio, maior
+        dy = 70 if padrao else round(70 * sh / H)
+        f = (f"[0:v]fps=30,split[a][b];[a]scale=180:320:force_original_aspect_ratio=increase,crop=180:320,boxblur=6:1,scale={sw}:{sh},eq=brightness=-0.12[fundo];"
+             f"[b]crop='min(iw,ih*3/4)':ih,scale={sw}:{int(sw * 4 / 3)}{lz}[frente];[fundo][frente]overlay=(W-w)/2:(H-h)/2-{dy},setsar=1[v0]")
     cache.write_text(f, encoding="utf-8")
     return f
+
+
+AVISO_DIVIDIDA = "dividida_sem_2.flag"
+
+
+def aviso_enquadramento(origem: Path, layout: str) -> str | None:
+    """Mensagem para o cliente quando o enquadramento escolhido não deu para fazer nesse trecho."""
+    if layout == "dividida" and (origem.parent / AVISO_DIVIDIDA).exists():
+        return "Nesse trecho as 2 pessoas quase não aparecem juntas na imagem, então usei seguir o rosto."
+    return None
+
+
+def _filtro_dividida(origem: Path, w: int, h: int, sw: int, sh: int, lz: str) -> str | None:
+    """Podcast com 2 pessoas: cada uma numa metade da tela (esquerda em cima, direita embaixo). None se não achar 2 rostos."""
+    from app import enquadrar
+    try:
+        dois = enquadrar.dois_rostos(str(origem), 0.0, duracao(origem))
+    except Exception as e:  # noqa: BLE001
+        log.warning("tela dividida: detecção falhou (%s)", e)
+        return None
+    if not dois:
+        return None
+    ph = sh // 2
+    ch = int(h * 0.62) // 2 * 2                    # altura do recorte de cada pessoa
+    cw2 = min(w, int(ch * sw / ph)) // 2 * 2       # mesma proporção da metade da tela
+    partes = []
+    for i, (cx, cy) in enumerate(dois):
+        x = max(0, min(w - cw2, int(cx * w - cw2 / 2)))
+        y = max(0, min(h - ch, int(cy * h - ch * 0.42)))
+        partes.append(f"[d{i}]crop={cw2}:{ch}:{x}:{y},scale={sw}:{ph}{lz},setsar=1[p{i}]")
+    return f"[0:v]fps=30,split[d0][d1];{partes[0]};{partes[1]};[p0][p1]vstack=inputs=2,setsar=1[v0]"
 
 
 def vertical(origem: Path, layout: str = "auto") -> Path:
     """O trecho inteiro já em 9:16, SEM texto: feito 1 vez por trecho e layout (vários clientes no mesmo corte = 1 render pesado).
     Cada cliente depois só corta, varia e põe a legenda por cima (render leve)."""
     from app.motor.analise import trava
-    dest = origem.parent / f"vertical_{layout}.mp4"
+    dest = origem.parent / f"vertical_{_nome(layout)}.mp4"
     with trava("vertical:" + str(dest)):
         if dest.exists() and dest.stat().st_size > 1000:
             return dest
@@ -124,6 +199,69 @@ def _render(origem: Path, ini: float, fim: float, destino: Path, zoom: float = 1
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError("ffmpeg: " + r.stderr[-400:])
+
+
+def _rotular(filtro: str, i: int) -> str:
+    """Filtro de um trecho com rótulos próprios (para juntar vários trechos num ffmpeg só): [0:v] -> [i:v], [x] -> [x_i]."""
+    f = re.sub(r"\[(\w+)\]", lambda m: f"[{m.group(1)}_{i}]", filtro)
+    return f.replace("[0:v]", f"[{i}:v]")
+
+
+def _tem_audio(arq: Path) -> bool:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(arq)],
+                       capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+
+def render_direto(partes: list[tuple[Path, float, float]], destino: Path, layout: str, qualidade: str, ass: Path | None = None,
+                  zoom: float = 1.0, cor: tuple[float, float] = (0.0, 1.0)) -> None:
+    """UMA codificação só (spec 47g Q3): trecho(s) baixado(s) -> recorte 9:16 -> corta [a, b] -> junta -> variação e legenda -> MP4.
+    Usado na qualidade Alta e no modo manual (vários trechos viram um corte). `partes` = [(arquivo, inicio_no_arquivo, fim_no_arquivo)]."""
+    q = QUALIDADES[qualidade]
+    sw, sh = q["w"], q["h"]
+    cmd = ["ffmpeg", "-y", "-v", "error"]
+    grafo, juntar = [], ""
+    for i, (arq, a, b) in enumerate(partes):
+        cmd += ["-i", str(arq)]
+        grafo.append(_rotular(_filtro_trecho(arq, layout, (sw, sh)), i).replace(f"[v0_{i}]", f"[c{i}]"))
+        grafo.append(f"[c{i}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
+        if _tem_audio(arq):
+            grafo.append(f"[{i}:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[s{i}]")
+        else:
+            grafo.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{b - a:.3f}[s{i}]")
+        juntar += f"[v{i}][s{i}]"
+    grafo.append(f"{juntar}concat=n={len(partes)}:v=1:a=1[cv][ca]")
+    extra = []
+    if zoom > 1.0:
+        extra.append(f"scale=iw*{zoom:.3f}:ih*{zoom:.3f},crop={sw}:{sh}")
+    if tuple(cor) != (0.0, 1.0):
+        extra.append(f"eq=brightness={cor[0]:.3f}:saturation={cor[1]:.3f}")
+    if ass:
+        extra.append(estilo._filtro(ass))
+    grafo.append(f"[cv]{','.join(extra) or 'null'}[v]")
+    grafo.append("[ca]loudnorm=I=-14:TP=-1.5:LRA=11[a]")
+    if qualidade == "alta":
+        import os
+        enc = ["-c:v", "libx264", "-preset", os.environ.get("VIRALIZAI_PRESET_ALTA", PRESET_ALTA), "-crf", os.environ.get("VIRALIZAI_CRF_ALTA", CRF_ALTA),
+               "-profile:v", "high", "-b:a", "192k"]
+    else:
+        enc = ["-c:v", "libx264", "-preset", "superfast", "-crf", "23", "-b:a", "128k"]
+    cmd += ["-filter_complex", ";".join(grafo), "-map", "[v]", "-map", "[a]", *enc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "48000",
+            "-movflags", "+faststart", "-threads", "4", str(destino)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("ffmpeg (direto): " + r.stderr[-500:])
+
+
+def ficha(arq_fonte: Path, final: Path, qualidade: str) -> dict:
+    """Ficha técnica do corte (spec 47g Q5, só no admin): px reais do recorte e bitrate."""
+    from app.pipeline import tamanho_video
+    w, h = tamanho_video(str(arq_fonte))
+    fw, fh = tamanho_video(str(final))
+    d = duracao(final) or 1
+    recorte = w if h >= w else int(h * 9 / 16)
+    return {"qualidade": qualidade, "fonte": f"{w}x{h}", "recorte_px": recorte, "saida": f"{fw}x{fh}",
+            "ampliacao": round(fw / recorte, 2) if recorte else None, "kbps": int(final.stat().st_size * 8 / d / 1000)}
 
 
 def base(s: dict, pasta_fonte: Path, corte: dict, cfg) -> dict:
@@ -205,23 +343,30 @@ def variacao(semente: str, livre: bool) -> dict:
 
 
 def personalizado(s: dict, pasta_fonte: Path, corte: dict, perfil: dict, destino_pasta: Path, nome: str, cfg, var: dict) -> dict:
-    """Versão do cliente: variação + legenda + gancho + @, uma por rede, cada uma num passe só de ffmpeg."""
-    from app.motor.analise import palavras_do_trecho
+    """Versão do cliente: variação + legenda + gancho + @, uma por rede, cada uma num passe só de ffmpeg.
+    perfil: qualidade (padrao|alta), modelo_legenda, posicao_titulo, enquadramento (+ recorte_x) além de redes/@/cor/legenda."""
+    perfil = perfil or {}
     destino_pasta.mkdir(parents=True, exist_ok=True)
-    arq, desloc = garantir_trecho(s, pasta_fonte, corte["inicio"], corte["fim"], cfg)
+    q = qualidade_de(perfil)
+    layout = layout_de(corte, perfil)
+    arq, desloc = garantir_trecho(s, pasta_fonte, corte["inicio"], corte["fim"], cfg, q)
     ini = max(corte["inicio"] + var["d_ini"], desloc)
     fim = min(corte["fim"] + var["d_fim"], desloc + duracao(arq))
     from app.motor import traduz
     palavras = traduz.para_pt(palavras_corte(s, pasta_fonte, arq, desloc, ini, fim), s.get("lingua"), cfg, pasta_fonte)  # legenda sempre em PT
-    redes = [r for r in ((perfil or {}).get("redes") or ["tiktok"]) if r in estilo.REDES] or ["tiktok"]
+    redes = [r for r in (perfil.get("redes") or ["tiktok"]) if r in estilo.REDES] or ["tiktok"]
     # 1 vídeo só, com as margens da rede mais restritiva (TikTok cobre mais): serve para todas as redes e custa 1 encode
     margem = "tiktok" if "tiktok" in redes or len(redes) > 1 else redes[0]
     a = destino_pasta / f"{nome}.ass"
-    a.write_text(estilo.ass(palavras, fim - ini, corte.get("gancho") or "", margem, (perfil or {}).get("arroba") or "",
-                            (perfil or {}).get("cor") or estilo.COR_PADRAO, (perfil or {}).get("legenda", True)), encoding="utf-8")
+    a.write_text(estilo.ass(palavras, fim - ini, corte.get("gancho") or "", margem, perfil.get("arroba") or "",
+                            perfil.get("cor") or estilo.COR_PADRAO, perfil.get("legenda", True), perfil.get("modelo_legenda") or "karaoke",
+                            perfil.get("posicao_titulo") or "cima", q != "padrao"), encoding="utf-8")
     dest = destino_pasta / f"{nome}.mp4"
     try:
-        _render(arq, ini - desloc, fim - desloc, dest, var["zoom"], tuple(var["cor"]), a, layout=corte.get("tipo") or "auto")
+        if q == "padrao":  # caminho de sempre: vertical em cache + render leve
+            _render(arq, ini - desloc, fim - desloc, dest, var["zoom"], tuple(var["cor"]), a, layout=layout)
+        else:
+            render_direto([(arq, ini - desloc, fim - desloc)], dest, layout, q, a, var["zoom"], tuple(var["cor"]))
     finally:
         a.unlink(missing_ok=True)
     arquivos = {r: dest.name for r in redes}
@@ -230,4 +375,43 @@ def personalizado(s: dict, pasta_fonte: Path, corte: dict, perfil: dict, destino
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "1.0", "-i", str(principal), "-frames:v", "1", "-q:v", "4", "-vf", "scale=360:-2", str(capa)],
                    check=False)
     return {"arquivos": arquivos, "arquivo": principal.name, "capa": capa.name if capa.exists() else None, "palavras": palavras,
-            "duracao": round(fim - ini, 1), "inicio": round(ini, 2), "fim": round(fim, 2), "variacao": var}
+            "duracao": round(fim - ini, 1), "inicio": round(ini, 2), "fim": round(fim, 2), "variacao": var,
+            "qualidade": q, "ficha": ficha(arq, principal, q), "aviso": aviso_enquadramento(arq, layout)}
+
+
+def manual(s: dict, pasta_fonte: Path, trechos: list[tuple[float, float]], gancho: str, perfil: dict, destino_pasta: Path, nome: str, cfg) -> dict:
+    """Modo manual (spec 47g M): o cliente escolheu os trechos; cada um é baixado (só ele) e todos viram UM corte, numa codificação só."""
+    perfil = perfil or {}
+    destino_pasta.mkdir(parents=True, exist_ok=True)
+    q = qualidade_de(perfil)
+    layout = layout_de({"tipo": "rosto"}, perfil)
+    from app.motor import traduz
+    partes, palavras, t0 = [], [], 0.0
+    for ini, fim in sorted(trechos):
+        arq, desloc = garantir_trecho(s, pasta_fonte, ini, fim, cfg, q)
+        a, b = max(0.0, ini - desloc), min(fim - desloc, duracao(arq))
+        if b - a < 0.5:
+            continue
+        partes.append((arq, a, b))
+        ws = traduz.para_pt(palavras_corte(s, pasta_fonte, arq, desloc, ini, fim), s.get("lingua"), cfg, pasta_fonte)
+        palavras += [{**w, "start": round(w["start"] + t0, 2), "end": round(w["end"] + t0, 2)} for w in ws if 0 <= w["start"] < b - a]
+        t0 += b - a
+    if not partes:
+        raise RuntimeError("nenhum trecho válido")
+    redes = [r for r in (perfil.get("redes") or ["tiktok"]) if r in estilo.REDES] or ["tiktok"]
+    margem = "tiktok" if "tiktok" in redes or len(redes) > 1 else redes[0]
+    ass = destino_pasta / f"{nome}.ass"
+    ass.write_text(estilo.ass(palavras, t0, gancho or "", margem, perfil.get("arroba") or "", perfil.get("cor") or estilo.COR_PADRAO,
+                              perfil.get("legenda", True), perfil.get("modelo_legenda") or "karaoke", perfil.get("posicao_titulo") or "cima",
+                              q != "padrao"), encoding="utf-8")
+    dest = destino_pasta / f"{nome}.mp4"
+    try:
+        render_direto(partes, dest, layout, q, ass)
+    finally:
+        ass.unlink(missing_ok=True)
+    capa = destino_pasta / f"{nome}.jpg"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "1.0", "-i", str(dest), "-frames:v", "1", "-q:v", "4", "-vf", "scale=360:-2", str(capa)],
+                   check=False)
+    return {"arquivos": {r: dest.name for r in redes}, "arquivo": dest.name, "capa": capa.name if capa.exists() else None, "palavras": palavras,
+            "duracao": round(duracao(dest), 1), "trechos": [[round(x, 2), round(y, 2)] for x, y in sorted(trechos)], "qualidade": q,
+            "ficha": ficha(partes[0][0], dest, q), "aviso": aviso_enquadramento(partes[0][0], layout)}

@@ -54,6 +54,19 @@ class _Detector:
         return float(x), float(y), float(rw), float(rh)
 
 
+    def todos(self, img) -> list[tuple[float, float, float, float]]:
+        """Todos os rostos do quadro (x, y, largura, altura), do maior para o menor."""
+        if self.yunet is not None:
+            h, w = img.shape[:2]
+            self.yunet.setInputSize((w, h))
+            _, faces = self.yunet.detect(img)
+            achados = [(float(f[0]), float(f[1]), float(f[2]), float(f[3])) for f in (faces if faces is not None else [])]
+        else:
+            cinza = self.cv2.equalizeHist(self.cv2.cvtColor(img, self.cv2.COLOR_BGR2GRAY))
+            achados = [tuple(map(float, q)) for q in self.frente.detectMultiScale(cinza, scaleFactor=1.15, minNeighbors=6, minSize=(28, 28))]
+        return sorted(achados, key=lambda q: -q[2] * q[3])
+
+
 def _detector() -> _Detector:
     return _Detector()
 
@@ -113,3 +126,46 @@ def expressao_x(pos: list[tuple[float, float]], largura_video: int, largura_reco
     for (t, _), x in reversed(list(zip(pos[1:], xs[:-1]))):
         expr = f"if(lt(t,{t:.2f}),{x},{expr})"
     return expr
+
+
+def dois_rostos(origem: str, ini: float, fim: float) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """Tela dividida de podcast (spec 47g E3): os 2 rostos principais do trecho, ((cx, cy) da esquerda, (cx, cy) da direita),
+    relativos 0..1. None se não houver 2 pessoas em pelo menos 40% dos quadros."""
+    try:
+        import cv2
+    except ImportError:
+        return None
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    det = _detector()
+    esq, dir_, total = [], [], 0
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{ini:.2f}", "-to", f"{fim:.2f}", "-i", origem, "-an", "-vf", "fps=1,scale=-2:360",
+                            "-q:v", "5", str(Path(tmp) / "q%05d.jpg")], capture_output=True, text=True)
+        for f in sorted(Path(tmp).glob("q*.jpg")):
+            img = cv2.imread(str(f))
+            if img is None:
+                continue
+            total += 1
+            hh, ww = img.shape[:2]
+            fs = det.todos(img)[:2]
+            if len(fs) < 2 or fs[1][2] * fs[1][3] < 0.25 * fs[0][2] * fs[0][3]:
+                continue
+            a, b = sorted(fs, key=lambda q: q[0])
+            ca = ((a[0] + a[2] / 2) / ww, (a[1] + a[3] / 2) / hh)
+            cb = ((b[0] + b[2] / 2) / ww, (b[1] + b[3] / 2) / hh)
+            if cb[0] - ca[0] < 0.18:  # rostos colados: não é tela dividida
+                continue
+            esq.append(ca); dir_.append(cb)
+    if not total or len(esq) < 0.4 * total:
+        return None
+    med = lambda xs, i: statistics.median(x[i] for x in xs)
+    a, b = (med(esq, 0), med(esq, 1)), (med(dir_, 0), med(dir_, 1))
+    # o recorte é fixo no trecho todo: só vale se as 2 pessoas ficam no MESMO lugar na maior parte do tempo.
+    # Podcast com troca de câmera ou imagem de arquivo passava dos 40% com rostos em lugares diferentes e saía cabeça cortada.
+    perto = lambda p, m: abs(p[0] - m[0]) < 0.08 and abs(p[1] - m[1]) < 0.12
+    estaveis = sum(1 for e, d in zip(esq, dir_) if perto(e, a) and perto(d, b))
+    if estaveis < 0.6 * total:
+        return None
+    return a, b

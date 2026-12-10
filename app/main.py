@@ -78,11 +78,44 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         e.setdefault("moldura", "neon")
         e.setdefault("legenda", True)
         e.setdefault("avisar_whatsapp", True)
+        e.setdefault("qualidade", "padrao")          # spec 47g: Padrão = o de sempre; Alta = 1080x1920
+        e.setdefault("modelo_legenda", "karaoke")
+        e.setdefault("posicao_titulo", "cima")
+        e.setdefault("enquadramento", "auto")
         return e
 
-    def perfil_montagem(u: dict) -> dict:
+    def perfil_montagem(u: dict, extra: dict | None = None) -> dict:
+        """Kit de marca do cliente + o que ele escolheu só para este pedido (`extra`, já validado por opcoes_montagem)."""
         e = estilo_de(u)
-        return {"redes": e["redes"], "arroba": e.get("arroba") or "", "cor": e.get("cor") or COR_PADRAO, "legenda": e.get("legenda", True)}
+        p = {"redes": e["redes"], "arroba": e.get("arroba") or "", "cor": e.get("cor") or COR_PADRAO, "legenda": e.get("legenda", True),
+             "qualidade": e["qualidade"], "modelo_legenda": e["modelo_legenda"], "posicao_titulo": e["posicao_titulo"],
+             "enquadramento": e["enquadramento"]}
+        p.update(extra or {})
+        return p
+
+    def opcoes_montagem(b: dict) -> dict:
+        """Opções de montagem aceitas num pedido/edição (qualidade, legenda, título, enquadramento, cor). Ignora o que for inválido."""
+        from app import estilo as est
+        from app.motor import montar as mt
+        o = {}
+        if b.get("qualidade") in mt.QUALIDADES:
+            o["qualidade"] = b["qualidade"]
+        if b.get("modelo_legenda") in est.MODELOS_LEGENDA:
+            o["modelo_legenda"] = b["modelo_legenda"]
+        if b.get("posicao_titulo") in est.POSICOES:
+            o["posicao_titulo"] = b["posicao_titulo"]
+        if b.get("enquadramento") in mt.ENQUADRAMENTOS:
+            o["enquadramento"] = b["enquadramento"]
+            if b["enquadramento"] == "manual":
+                try:
+                    o["recorte_x"] = min(1.0, max(0.0, float(b.get("recorte_x"))))
+                except (TypeError, ValueError):
+                    o["enquadramento"] = "auto"
+        if re.fullmatch(r"#[0-9a-fA-F]{6}", str(b.get("cor") or "")):
+            o["cor"] = b["cor"]
+        if "legenda" in b:
+            o["legenda"] = bool(b["legenda"]) if not isinstance(b["legenda"], str) else b["legenda"] not in ("0", "false", "")
+        return o
 
     def conta_de(u: dict) -> dict:
         plano = planos.plano_ativo(u, agora())
@@ -193,6 +226,11 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         for k in ("legenda", "avisar_whatsapp"):
             if k in b:
                 e[k] = bool(b[k])
+        kit = opcoes_montagem({k: b[k] for k in ("qualidade", "modelo_legenda", "posicao_titulo", "enquadramento") if k in b})
+        kit.pop("recorte_x", None)
+        if kit.get("enquadramento") == "manual":
+            kit.pop("enquadramento")
+        e.update(kit)
         db.exec("UPDATE usuarios SET estilo=? WHERE id=?", (json.dumps(e, ensure_ascii=False), u["id"]))
         return conta_de(db.um("SELECT * FROM usuarios WHERE id=?", (u["id"],)))
 
@@ -259,7 +297,8 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
 
     def novo_pedido_cortes(u: dict, chave: str, entrada: dict) -> dict:
         quantos, teste = checar_cota(u, int(entrada.get("quantos") or 3))
-        entrada.update({"quantos": quantos, "teste": teste, "perfil": perfil_montagem(u)})
+        entrada["pedido"] = re.sub(r"\s+", " ", str(entrada.get("pedido") or "")).strip()[:300]
+        entrada.update({"quantos": quantos, "teste": teste, "perfil": perfil_montagem(u, opcoes_montagem({"qualidade": entrada.pop("qualidade", None)}))})
         if entrada.get("objetivo") not in ("tiktok", "viral", "reels"):
             entrada["objetivo"] = "tiktok"
         tid = fila.criar(db, u["id"], "cortes", entrada, fila.prioridade_de(u), chave)
@@ -282,7 +321,8 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
             except fonte.ErroFonte as e:
                 raise HTTPException(422, str(e))
         db.exec("INSERT OR IGNORE INTO fontes(chave,url,criado) VALUES(?,?,?)", (chave, url, agora()))
-        return novo_pedido_cortes(u, chave, {"url": url, "objetivo": b.get("objetivo"), "quantos": b.get("quantos"), "layout": b.get("layout") or "auto"})
+        return novo_pedido_cortes(u, chave, {"url": url, "objetivo": b.get("objetivo"), "quantos": b.get("quantos"), "layout": b.get("layout") or "auto",
+                                             "qualidade": b.get("qualidade"), "pedido": b.get("pedido")})
 
     @app.post("/api/cortes/upload")
     async def cortar_upload(request: Request):
@@ -314,7 +354,10 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         tmp.replace(final)
         db.exec("INSERT OR IGNORE INTO fontes(chave,url,titulo,publica,criado) VALUES(?,?,?,0,?)", (chave, "upload", nome[:120], agora()))
         q = request.query_params
-        return novo_pedido_cortes(u, chave, {"upload": str(final), "nome": nome[:120], "objetivo": q.get("objetivo"), "quantos": int(q.get("quantos") or 3)})
+        if q.get("manual") == "1":  # modo manual com vídeo do celular: só prepara (não gasta corte)
+            return novo_preparo(u, chave, {"upload": str(final), "nome": nome[:120]})
+        return novo_pedido_cortes(u, chave, {"upload": str(final), "nome": nome[:120], "objetivo": q.get("objetivo"), "quantos": int(q.get("quantos") or 3),
+                                             "qualidade": q.get("qualidade"), "pedido": q.get("pedido")})
 
     @app.post("/api/pedidos/{tid}/mais")
     async def mais_cortes(tid: str, request: Request):
@@ -328,7 +371,194 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         for x in db.todos("SELECT resultado FROM trabalhos WHERE usuario=? AND fonte=? AND resultado IS NOT NULL", (u["id"], t["fonte"])):
             ja += [c.get("origem") for c in json.loads(x["resultado"]).get("cortes", []) if c.get("origem")]
         b = await request.json() if request.headers.get("content-length") not in (None, "0") else {}
-        return novo_pedido_cortes(u, t["fonte"], {k: e.get(k) for k in ("url", "upload", "objetivo", "layout")} | {"quantos": int(b.get("quantos") or 3), "ja_recebidos": ja})
+        return novo_pedido_cortes(u, t["fonte"], {k: e.get(k) for k in ("url", "upload", "objetivo", "layout", "pedido")}
+                                  | {"quantos": int(b.get("quantos") or 3), "ja_recebidos": ja, "qualidade": (e.get("perfil") or {}).get("qualidade")})
+
+    # ------------------------------------------------ pedido livre, prévia de legenda e modo manual (spec 47g)
+    @app.get("/api/cortes/modelos")
+    def cortes_modelos(request: Request):
+        """Atalhos do "Como você quer os cortes?" e as opções de montagem (qualidade, legenda, título, enquadramento)."""
+        usuario(request)
+        from app import estilo as est
+        from app.motor import pedido as mped
+        return {"modelos": mped.modelos(), "legendas": [{"codigo": k, "nome": v} for k, v in est.MODELOS_LEGENDA.items()],
+                "posicoes": [{"codigo": "cima", "nome": "Em cima"}, {"codigo": "meio", "nome": "No meio"}, {"codigo": "baixo", "nome": "Embaixo"}],
+                "enquadramentos": [{"codigo": "auto", "nome": "Automático"}, {"codigo": "rosto", "nome": "Seguir o rosto"},
+                                   {"codigo": "centro", "nome": "Centro"}, {"codigo": "desfocado", "nome": "Fundo desfocado"},
+                                   {"codigo": "dividida", "nome": "Tela dividida (2 pessoas)"}],
+                "qualidades": [{"codigo": "padrao", "nome": "Padrão", "frase": "720p, mais rápido"},
+                               {"codigo": "alta", "nome": "Alta", "frase": "1080p, mais nítida, demora um pouco mais"}]}
+
+    @app.get("/api/legenda/previa/{modelo}.jpg")
+    def legenda_previa(modelo: str, request: Request, posicao: str = "cima", cor: str = ""):
+        """Prévia do modelo de legenda: 1 quadro feito com o MESMO gerador do vídeo final (estilo.ass), em cache."""
+        usuario(request)
+        from app import estilo as est
+        if modelo not in est.MODELOS_LEGENDA or posicao not in est.POSICOES:
+            raise HTTPException(404, "Modelo não encontrado.")
+        cor = cor if re.fullmatch(r"#[0-9a-fA-F]{6}", cor or "") else est.COR_PADRAO
+        pasta = Path(cfg.dados) / "previas_legenda"
+        pasta.mkdir(parents=True, exist_ok=True)
+        dest = pasta / f"{modelo}_{posicao}_{cor[1:]}.jpg"
+        if not dest.exists():
+            import subprocess
+            ws = [{"start": 0.0, "end": 0.35, "word": "ISSO"}, {"start": 0.35, "end": 0.7, "word": "MUDOU"}, {"start": 0.7, "end": 1.4, "word": "TUDO"}]
+            a = pasta / f"{dest.stem}.ass"
+            a.write_text(est.ass(ws, 2.0, "O MELHOR CORTE", "tiktok", "seuperfil", cor, True, modelo, posicao), encoding="utf-8")
+            fundo = ESTATICO / "img" / "v6_cidade.webp"
+            entrada = ["-loop", "1", "-i", str(fundo)] if fundo.exists() else ["-f", "lavfi", "-i", "color=c=0x2a2140:s=720x1280"]
+            vf = f"scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,eq=brightness=-0.15,{est._filtro(a)}"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", *entrada, "-t", "1", "-vf", vf, "-ss", "0.5", "-frames:v", "1",
+                            "-q:v", "4", str(dest)], capture_output=True)
+            a.unlink(missing_ok=True)
+        if not dest.exists():
+            raise HTTPException(500, "Não consegui gerar a prévia agora.")
+        return FileResponse(dest, media_type="image/jpeg", headers={"cache-control": "public, max-age=86400"})
+
+    def novo_preparo(u: dict, chave: str, entrada: dict) -> dict:
+        """Modo manual: prepara o vídeo (áudio, legenda, transcrição) para a tela de escolher o trecho. Não gasta corte."""
+        if fila.abertos(db, u["id"]) >= 3:
+            raise HTTPException(429, "Espera um dos seus pedidos terminar pra mandar outro.")
+        from app.motor import analise
+        pronto = analise._ler(analise.pasta_fonte(cfg.dados, chave) / "sinais.json")
+        tid = fila.criar(db, u["id"], "preparar", entrada, 1, chave)  # prioridade alta: é rápido e a pessoa está esperando na tela
+        if pronto and (pronto.get("palavras") or float(pronto["ctx"].get("duracao") or 0) > 3600):
+            # já analisado antes (cache): pronto na hora, sem passar pela fila
+            ctx = pronto["ctx"]
+            res = {"video": {k: ctx.get(k) for k in ("titulo", "canal", "duracao", "url", "plataforma", "capa")}, "chave": chave,
+                   "transcricao": bool(pronto.get("palavras")), "cortes": []}
+            db.exec("UPDATE trabalhos SET estado='pronto', etapa='Pronto', progresso=1, resultado=?, fim=? WHERE id=?",
+                    (json.dumps(res, ensure_ascii=False), agora(), tid))
+        return pedido_publico(db.um("SELECT * FROM trabalhos WHERE id=?", (tid,)), u)
+
+    @app.post("/api/manual/preparar")
+    async def manual_preparar(request: Request):
+        """Abre um vídeo no modo manual: link novo ({url}) ou o vídeo de um pedido que o cliente já tem ({de})."""
+        u = usuario(request)
+        b = await request.json()
+        if b.get("de"):
+            t = db.um("SELECT * FROM trabalhos WHERE id=? AND usuario=?", (str(b["de"]), u["id"]))
+            if not t or not t["fonte"]:
+                raise HTTPException(404, "Pedido não encontrado.")
+            e = json.loads(t["entrada"])
+            return novo_preparo(u, t["fonte"], {k: e.get(k) for k in ("url", "upload", "nome") if e.get(k)})
+        url = str(b.get("url") or "").strip()
+        if not RE_URL.match(url) or not RE_FONTE.search(url):
+            raise HTTPException(422, "Cola um link do YouTube, da Twitch ou da Kick (ou sobe o vídeo).")
+        from app.motor import fonte
+        chave = fonte.chave_rapida(url)
+        if not chave:
+            try:
+                chave = fonte.chave_de_info(await run_in_threadpool(fonte.info, url, cfg))
+            except fonte.ErroFonte as e:
+                raise HTTPException(422, str(e))
+        db.exec("INSERT OR IGNORE INTO fontes(chave,url,criado) VALUES(?,?,?)", (chave, url, agora()))
+        return novo_preparo(u, chave, {"url": url})
+
+    def fonte_do_cliente(u: dict, chave: str) -> dict:
+        """A fonte só abre no modo manual para quem já pediu esse vídeo (preparar ou cortes)."""
+        t = db.um("SELECT id FROM trabalhos WHERE usuario=? AND fonte=? LIMIT 1", (u["id"], chave))
+        f = db.um("SELECT * FROM fontes WHERE chave=?", (chave,))
+        if not t or not f:
+            raise HTTPException(404, "Vídeo não encontrado. Abre ele de novo no modo manual.")
+        return f
+
+    @app.get("/api/manual/dados")
+    def manual_dados(request: Request, chave: str):
+        """Tudo que a tela do modo manual precisa, leve: título, duração, ondas do áudio (1 por s), frases com tempo e como tocar o vídeo."""
+        u = usuario(request)
+        f = fonte_do_cliente(u, chave)
+        from app.motor import analise, fonte
+        s = analise._ler(analise.pasta_fonte(cfg.dados, chave) / "sinais.json")
+        if not s:
+            raise HTTPException(409, "Ainda preparando esse vídeo.")
+        ctx = s["ctx"]
+        db_s = [float(x) for x in ((s.get("audio") or {}).get("db") or [])]
+        if db_s:
+            # percentis, não min/max: um silêncio isolado (-90 dB) achatava a fala inteira no topo
+            ordem = sorted(db_s)
+            lo, hi = ordem[int(len(ordem) * 0.05)], ordem[min(len(ordem) - 1, int(len(ordem) * 0.995))]
+            ondas = [round(min(1.0, max(0.0, (x - lo) / ((hi - lo) or 1))) ** 1.5, 3) for x in db_s]
+        else:
+            ondas = []
+        frases = [{"a": round(x["start"], 2), "b": round(x["end"], 2), "t": x["text"]} for x in fonte.frases(s.get("palavras") or [])]
+        m = re.search(r"(?:v=|youtu\.be/|live/|shorts/|embed/)([\w-]{11})", ctx.get("url") or s.get("url") or "")
+        youtube = m.group(1) if chave.startswith("yt:") and m else None
+        return {"chave": chave, "titulo": (f.get("titulo") if chave.startswith("up:") else None) or ctx.get("titulo") or f.get("titulo") or "", "canal": ctx.get("canal") or "", "duracao": float(ctx.get("duracao") or 0),
+                "capa": ctx.get("capa") or "", "youtube": youtube, "video_url": None if youtube else f"/api/manual/video?chave={chave}",
+                "ondas": ondas, "frases": frases, "transcricao": bool(frases)}
+
+    @app.get("/api/manual/video")
+    def manual_video(request: Request, chave: str):
+        """Vídeo para a tela do modo manual quando não é YouTube: o arquivo que o cliente subiu (ou uma cópia leve, se houver)."""
+        u = usuario(request)
+        fonte_do_cliente(u, chave)
+        from app.motor import analise
+        pf = analise.pasta_fonte(cfg.dados, chave)
+        s = analise._ler(pf / "sinais.json") or {}
+        p = Path(s["arquivo_local"]) if s.get("arquivo_local") else pf / "proxy.mp4"
+        if not p.exists():
+            raise HTTPException(404, "Sem vídeo para mostrar: use as ondas e a transcrição para escolher.")
+        return FileResponse(p, media_type="video/mp4")
+
+    @app.post("/api/manual/gerar")
+    async def manual_gerar(request: Request):
+        """Gera o corte com os trechos que o cliente marcou. `de` = ajuste de um corte que ele já tem: não gasta corte do plano."""
+        u = usuario(request)
+        b = await request.json()
+        chave = str(b.get("chave") or "")
+        fonte_do_cliente(u, chave)
+        from app.motor import analise
+        s = analise._ler(analise.pasta_fonte(cfg.dados, chave) / "sinais.json")
+        if not s:
+            raise HTTPException(409, "Abre o vídeo no modo manual de novo: a preparação dele expirou.")
+        dur = float(s["ctx"].get("duracao") or 0) or 1e9
+        trechos = []
+        try:
+            for a, z in (b.get("trechos") or [])[:10]:
+                a, z = max(0.0, float(a)), min(dur, float(z))
+                if z - a >= 1:
+                    trechos.append([round(a, 2), round(z, 2)])
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Trechos inválidos.")
+        trechos.sort()
+        if not trechos:
+            raise HTTPException(422, "Marca pelo menos um trecho (mínimo 1 segundo).")
+        if any(x[0] < y[1] for x, y in zip(trechos[1:], trechos)):
+            raise HTTPException(422, "Os trechos não podem se sobrepor.")
+        total = sum(z - a for a, z in trechos)
+        if total < 5 or total > 180:
+            raise HTTPException(422, "O corte precisa ter entre 5 segundos e 3 minutos.")
+        ajuste = None
+        if b.get("de"):
+            t0 = db.um("SELECT * FROM trabalhos WHERE id=? AND usuario=? AND fonte=?", (str(b["de"]), u["id"], chave))
+            if t0 and t0["estado"] == "pronto":
+                ajuste = t0["id"]
+        if not ajuste:
+            c = conta_de(u)
+            if c["plano"] == "teste":
+                raise paywall("O modo manual é dos planos. Escolha um plano pra montar seu corte do seu jeito 🔥")
+            if c["restam_cortes"] <= 0:
+                raise paywall(f"Você usou seus {c['limites']['cortes_mes']} cortes do mês 🔥 Sobe de plano pra continuar.")
+        if fila.abertos(db, u["id"]) >= 3:
+            raise HTTPException(429, "Espera um dos seus pedidos terminar pra mandar outro.")
+        entrada = {"chave": chave, "trechos": trechos, "gancho": str(b.get("gancho") or "")[:60], "perfil": perfil_montagem(u, opcoes_montagem(b)),
+                   "url": s.get("url") or ""}
+        if ajuste:
+            entrada["ajuste"] = ajuste
+        tid = fila.criar(db, u["id"], "manual", entrada, fila.prioridade_de(u), chave)
+        return pedido_publico(db.um("SELECT * FROM trabalhos WHERE id=?", (tid,)), u)
+
+    @app.get("/api/admin/pedidos/{tid}/ficha")
+    def admin_ficha(tid: str, request: Request):
+        """Ficha técnica dos cortes de um pedido (47g Q5): qualidade, px reais do recorte, ampliação e bitrate."""
+        exigir_admin(request)
+        t = db.um("SELECT * FROM trabalhos WHERE id=?", (tid,))
+        if not t:
+            raise HTTPException(404, "Não encontrado.")
+        res = json.loads(t["resultado"] or "{}")
+        return {"id": tid, "qualidade": (json.loads(t["entrada"]).get("perfil") or {}).get("qualidade") or "padrao",
+                "cortes": [{"k": c.get("k"), "ficha": c.get("ficha")} for c in res.get("cortes", [])]}
 
     # ------------------------------------------------ pedidos e arquivos
     def pedido_publico(t: dict, u: dict | None = None) -> dict:
@@ -344,12 +574,14 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
                     c["capa_url"] = base + c["capa"] if c.get("capa") else None
                 c.pop("palavras", None)
                 c.pop("variacao", None)
+                c.pop("ficha", None)  # ficha técnica (47g Q5): só no admin
             if res.get("video", {}).get("capa") and not str(res["video"]["capa"]).startswith("http"):
                 res["video"]["capa"] = None
             if res.get("arquivo") and not apagado:
                 res["url"] = base + res["arquivo"]
         return {"id": t["id"], "tipo": t["tipo"], "estado": t["estado"], "etapa": t["etapa"], "progresso": t["progresso"],
-                "entrada": {k: entrada.get(k) for k in ("url", "texto", "nome", "objetivo", "quantos", "teste")},
+                "entrada": {**{k: entrada.get(k) for k in ("url", "texto", "nome", "objetivo", "quantos", "teste", "pedido")},
+                            "qualidade": (entrada.get("perfil") or {}).get("qualidade") or "padrao"},
                 "erro": t["erro"], "criado": t["criado"], "fim": t["fim"], "resultado": res, "apagado": apagado,
                 "estimativa": estimativa(t)}
 
@@ -433,9 +665,9 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
                  "tipo": base["tipo"]}
         var = dict(c.get("variacao") or montar.variacao("", True))
         var["d_ini"], var["d_fim"] = ini - base["inicio"], fim - base["fim"]
-        perfil = perfil_montagem(u)
-        if "legenda" in b:
-            perfil["legenda"] = bool(b["legenda"])
+        q_pedido = (json.loads(t["entrada"]).get("perfil") or {}).get("qualidade")  # mantém a qualidade do pedido, se não trocar
+        perfil = perfil_montagem(u, {"qualidade": q_pedido} if q_pedido else None)
+        perfil.update(opcoes_montagem(b))
         n = int(time.time()) % 100000
         feito = await run_in_threadpool(montar.personalizado, s, pf, corte, perfil, fila.pasta_trabalho(cfg, tid), f"corte{k}_e{n}", cfg, var)
         fila.guardar_prefixo(cfg, fila.pasta_trabalho(cfg, tid), f"corte{k}_e{n}")
@@ -443,7 +675,8 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         def por(r):
             for x in r.get("cortes", []):
                 if x["k"] == k:
-                    x.update({**feito, "gancho": corte["gancho"].upper(), "editado": True})
+                    x.update({**feito, "gancho": corte["gancho"].upper(), "editado": True,
+                              "edicao": {k: perfil.get(k) for k in ("qualidade", "modelo_legenda", "posicao_titulo", "enquadramento", "cor", "legenda")}})
         fila._mexer_resultado(db, tid, por)
         return pedido_publico(db.um("SELECT * FROM trabalhos WHERE id=?", (tid,)), u)
 

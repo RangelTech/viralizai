@@ -437,7 +437,8 @@ def renderizar(origem: str, corte: dict, palavras: list[dict], pasta: Path, n: i
             "capa": capa.name if capa.exists() else None, "duracao": round(fim - ini, 1)}
 
 
-def _seguir_rosto(origem: str, ini: float, fim: float, trocas: list[float] | None, w: int, h: int) -> str | None:
+def _seguir_rosto(origem: str, ini: float, fim: float, trocas: list[float] | None, w: int, h: int, saida: tuple[int, int] = (W, H),
+                  escala: str = "") -> str | None:
     from app import enquadrar
     cw = int(h * 9 / 16) // 2 * 2
     if cw >= w:
@@ -449,7 +450,7 @@ def _seguir_rosto(origem: str, ini: float, fim: float, trocas: list[float] | Non
         return None
     if not pos:
         return None
-    return f"[0:v]crop={cw}:{h}:'{enquadrar.expressao_x(pos, w, cw)}':0,scale={W}:{H},setsar=1[v0]"
+    return f"[0:v]crop={cw}:{h}:'{enquadrar.expressao_x(pos, w, cw)}':0,scale={saida[0]}:{saida[1]}{escala},setsar=1[v0]"
 
 
 # ---------------------------------------------------------------- tudo junto

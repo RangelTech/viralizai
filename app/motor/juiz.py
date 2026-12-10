@@ -77,7 +77,7 @@ def _json(txt: str) -> dict:
 
 
 def julgar(cands: list[dict], segs: list[dict], ctx: dict, tipo: str, objetivo: str, resumo_de, cfg, cliente: httpx.Client,
-           modelos: list[str] | None = None) -> list[dict]:
+           modelos: list[str] | None = None, pedido: str = "") -> list[dict]:
     """Devolve os candidatos com os campos do juiz (ou nota dos sinais, se a IA falhar), ordenados pela nota."""
     linhas = []
     for k, c in enumerate(cands, 1):
@@ -86,6 +86,8 @@ def julgar(cands: list[dict], segs: list[dict], ctx: dict, tipo: str, objetivo: 
                       f"FALA: {_fala(segs, c['inicio'], c['fim']) or '(sem fala)'}")
     prompt = PROMPT.format(titulo=ctx.get("titulo", ""), canal=ctx.get("canal", "") or "canal original", tipo=tipo,
                            objetivo=OBJETIVO_TXT.get(objetivo, objetivo), n=len(cands), candidatos="\n\n".join(linhas))
+    if pedido:  # pedido livre do cliente (47g P1): a nota mede também se o trecho atende o pedido
+        prompt = prompt.replace("Candidatos:\n", f'O CLIENTE PEDIU: "{pedido}". Trecho que não atende o pedido fica abaixo de 40.\n\nCandidatos:\n', 1)
     respostas = {}
     for modelo in modelos or [cfg.llm_modelo, cfg.llm_modelo]:  # 2 tentativas
         try:

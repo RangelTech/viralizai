@@ -130,12 +130,19 @@ def _rodar_trabalho(db: Banco, cfg: Config, t: dict) -> None:
             _dividir_vitrine(db, t, entrada)
             return
         pasta = pasta_trabalho(cfg, tid)
+        if t["tipo"] == "preparar":
+            res = _preparar_manual(db, cfg, t, entrada, avisar)
+            db.exec("UPDATE trabalhos SET estado='pronto', etapa='Pronto', progresso=1, resultado=?, fim=? WHERE id=?",
+                    (json.dumps(res, ensure_ascii=False), agora(), tid))
+            return
         if t["tipo"] == "animacao":
             from app.animacao_v2 import fazer
             res = fazer(entrada, pasta, cfg, avisar)
         elif t["tipo"] == "video_ia":
             from app.video_ia import fazer
             res = fazer(db, t, entrada, pasta, cfg, avisar)
+        elif t["tipo"] == "manual":
+            res = _montar_manual(cfg, t, entrada, pasta, avisar)
         elif t["tipo"] == "editar":
             from app.editor import fazer
             espelho(cfg).garantir(Path(entrada["arquivo"]))
@@ -171,7 +178,15 @@ def _analisar_e_dividir(db: Banco, cfg: Config, t: dict, entrada: dict, avisar) 
         if local and not s.get("arquivo_local"):
             s["arquivo_local"] = str(local)
             analise._salvar(pf / "sinais.json", s)
-        julgados = analise.julgar(s, pf, entrada.get("objetivo") or "tiktok", int(entrada.get("quantos") or 3), cfg, avisar)
+        objetivo, quantos = entrada.get("objetivo") or "tiktok", int(entrada.get("quantos") or 3)
+        pedido, aviso = str(entrada.get("pedido") or "").strip(), ""
+        julgados = analise.julgar_pedido(s, pf, objetivo, quantos, pedido, cfg, avisar) if pedido else None
+        if pedido and julgados is None:
+            aviso = "Esse vídeo não tem legenda e é longo demais para eu procurar o que você pediu. Mandei os melhores momentos."
+        elif pedido and not julgados:
+            aviso = f"Não achei “{pedido[:80]}” nesse vídeo. Mandei os melhores momentos."
+        if not julgados:
+            julgados = analise.julgar(s, pf, objetivo, quantos, cfg, avisar)
     ctx = s["ctx"]
     db.exec("UPDATE fontes SET titulo=?, canal=?, duracao=?, capa=?, tipo=?, plataforma=?, estado='pronta', analisada=? WHERE chave=?",
             (ctx["titulo"], ctx["canal"], ctx["duracao"], ctx["capa"], julgados[0].get("tipo") if julgados else None, ctx["plataforma"], agora(), chave))
@@ -199,8 +214,68 @@ def _analisar_e_dividir(db: Banco, cfg: Config, t: dict, entrada: dict, avisar) 
                            "titulo": cj.get("titulo"), "corte_base": bid, "duracao": round(cj["fim"] - cj["inicio"], 1)})
     res = {"video": {k: ctx.get(k) for k in ("titulo", "canal", "duracao", "url", "plataforma", "capa")}, "cortes": cortes,
            "objetivo": entrada.get("objetivo") or "tiktok", "previa": bool(entrada.get("teste"))}
+    if pedido:
+        res["pedido"] = pedido
+    if aviso:
+        res["aviso"] = aviso
     db.exec("UPDATE trabalhos SET estado='montando', etapa='Montando seus cortes', progresso=0.6, resultado=? WHERE id=?",
             (json.dumps(res, ensure_ascii=False), t["id"]))
+
+
+def _preparar_manual(db: Banco, cfg: Config, t: dict, entrada: dict, avisar) -> dict:
+    """Modo manual (47g M): lê o vídeo uma vez (áudio, legenda; o mesmo cache da IA) e, sem legenda, transcreve tudo (até 1 h)."""
+    from app.motor import analise
+    chave = t["fonte"]
+    pf = analise.pasta_fonte(cfg.dados, chave)
+    local = Path(entrada["upload"]) if entrada.get("upload") else None
+    with analise.trava(chave):
+        s = analise.coletar_sinais(entrada.get("url") or "", pf, cfg, avisar, arquivo_local=local)
+        if local and not s.get("arquivo_local"):
+            s["arquivo_local"] = str(local)
+            analise._salvar(pf / "sinais.json", s)
+        transcrito = analise.transcrever_tudo(s, pf, avisar)
+        _proxy_manual(s, pf, cfg, avisar)
+    ctx = s["ctx"]
+    db.exec("UPDATE fontes SET titulo=COALESCE(titulo,?), canal=COALESCE(canal,?), duracao=COALESCE(duracao,?), capa=COALESCE(capa,?), plataforma=COALESCE(plataforma,?) WHERE chave=?",
+            (ctx["titulo"], ctx["canal"], ctx["duracao"], ctx["capa"], ctx["plataforma"], chave))
+    return {"video": {k: ctx.get(k) for k in ("titulo", "canal", "duracao", "url", "plataforma", "capa")}, "chave": chave,
+            "transcricao": bool(transcrito), "cortes": []}
+
+
+def _proxy_manual(s: dict, pf: Path, cfg: Config, avisar) -> None:
+    """Twitch/Kick (sem player embutido): cópia leve 360p para a tela escolher o trecho, só até 2 h (disco). YouTube usa o player
+    do próprio YouTube e upload usa o arquivo do cliente: nada a baixar."""
+    ctx = s["ctx"]
+    if s.get("arquivo_local") or str(ctx.get("plataforma") or "").lower() == "youtube" or (pf / "proxy.mp4").exists():
+        return
+    if not ctx.get("duracao") or float(ctx["duracao"]) > 7200 or not s.get("url"):
+        return
+    avisar("Preparando a prévia do vídeo", 0.8)
+    try:
+        import yt_dlp
+        from app.motor.fonte import _opcoes
+        o = {**_opcoes(cfg), "format": "b[height<=360][ext=mp4]/bv*[height<=360]+ba/b[height<=480]/worst", "merge_output_format": "mp4",
+             "outtmpl": str(pf / "proxy.%(ext)s")}
+        with yt_dlp.YoutubeDL(o) as y:
+            y.download([s["url"]])
+    except Exception as e:  # noqa: BLE001  sem prévia de vídeo: a tela usa as ondas e a transcrição
+        log.warning("proxy do modo manual falhou: %s", str(e)[:200])
+
+
+def _montar_manual(cfg: Config, t: dict, entrada: dict, pasta: Path, avisar) -> dict:
+    from app.motor import analise, montar
+    pf = analise.pasta_fonte(cfg.dados, t["fonte"])
+    s = analise._ler(pf / "sinais.json")
+    if not s:
+        raise ErroUsuario("Abre o vídeo no modo manual de novo: a preparação dele expirou.")
+    avisar("Baixando os trechos que você escolheu", 0.2)
+    feito = montar.manual(s, pf, [tuple(x) for x in entrada["trechos"]], entrada.get("gancho") or "", entrada.get("perfil") or {}, pasta, "corte1", cfg)
+    ctx = s["ctx"]
+    return {"video": {k: ctx.get(k) for k in ("titulo", "canal", "duracao", "url", "plataforma", "capa")}, "titulo": entrada.get("gancho") or ctx.get("titulo"),
+            "cortes": [{"k": 1, "estado": "pronto", **feito, "gancho": (entrada.get("gancho") or "").upper(), "titulo": entrada.get("gancho") or ctx.get("titulo"),
+                        "legenda": f"Créditos: {ctx.get('canal') or 'canal original'}", "hashtags": [], "manual": True,
+                        "edicao": {k: (entrada.get("perfil") or {}).get(k) for k in ("qualidade", "modelo_legenda", "posicao_titulo", "enquadramento", "recorte_x", "cor", "legenda")},
+                        "origem": {"inicio": feito["trechos"][0][0], "fim": feito["trechos"][-1][1]}}]}
 
 
 def _dividir_vitrine(db: Banco, t: dict, entrada: dict) -> None:
@@ -347,7 +422,10 @@ def uso_mes(db: Banco, usuario: int) -> dict:
     cortes = db.um("""SELECT COUNT(*) n FROM tarefas f JOIN trabalhos t ON t.id=f.trabalho
                       WHERE t.usuario=? AND t.criado>? AND f.k<? AND f.estado<>'erro'""", (usuario, inicio, K_BASE))["n"]
     anim = db.um("SELECT COUNT(*) n FROM trabalhos WHERE usuario=? AND tipo='animacao' AND criado>? AND estado<>'erro'", (usuario, inicio))["n"]
-    return {"cortes": cortes, "animacoes": anim}
+    # corte do modo manual conta 1; ajuste de um corte que o cliente já recebeu (entrada.ajuste) não conta
+    manual = db.um("""SELECT COUNT(*) n FROM trabalhos WHERE usuario=? AND tipo='manual' AND criado>? AND estado<>'erro'
+                      AND json_extract(entrada,'$.ajuste') IS NULL""", (usuario, inicio))["n"]
+    return {"cortes": cortes + manual, "animacoes": anim}
 
 
 def abertos(db: Banco, usuario: int) -> int:

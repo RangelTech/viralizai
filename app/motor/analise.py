@@ -150,6 +150,78 @@ def julgar(s: dict, pasta: Path, objetivo: str, quantos: int, cfg, avisar: Calla
     return julgados
 
 
+LIMITE_TRANSCREVER_S = 3600  # sem legenda do YouTube: Whisper em CPU no vídeo inteiro só até 1 h (pedido livre e modo manual)
+
+
+def transcrever_tudo(s: dict, pasta: Path, avisar: Callable[[str, float], None]) -> bool:
+    """Garante a transcrição do vídeo INTEIRO em s["palavras"] (pedido livre e modo manual leem tudo). False se não der."""
+    if s.get("palavras"):
+        return True
+    dur = float(s["ctx"].get("duracao") or 0)
+    if not s.get("arq_audio") or not Path(s["arq_audio"]).exists() or not dur or dur > LIMITE_TRANSCREVER_S:
+        return False
+    avisar("Ouvindo o vídeo inteiro", 0.3)
+    from app.motor import whisper_cpu
+    ws = whisper_cpu.transcrever(Path(s["arq_audio"]), [(0.0, dur)], (s.get("lingua") or "pt")[:2])
+    if len(ws) < 10:
+        return False
+    s["palavras"], s["legenda"] = ws, "whisper"
+    _salvar(pasta / "sinais.json", s)
+    return True
+
+
+def julgar_pedido(s: dict, pasta: Path, objetivo: str, quantos: int, pedido: str, cfg, avisar: Callable[[str, float], None]) -> list[dict] | None:
+    """Pedido livre (47g P1): trechos que atendem o pedido, julgados. None = não deu para procurar (sem transcrição);
+    [] = procurou e não achou. Cache por objetivo + pedido."""
+    import hashlib
+    from app.motor import pedido as mpedido
+    chave = hashlib.sha1(f"{objetivo}|{pedido.strip().lower()}".encode()).hexdigest()[:12]
+    arq = pasta / f"julgados_pedido_{chave}.json"
+    cache = _ler(arq)
+    if cache is not None:
+        return cache
+    if not transcrever_tudo(s, pasta, avisar):
+        return None
+    ctx = s["ctx"]
+    palavras = s["palavras"]
+    dur = int(ctx["duracao"]) or len((s.get("audio") or {}).get("db") or [])
+    silencios = [tuple(x) for x in (s.get("audio") or {}).get("silencios") or []]
+    lt = sinais.linha_do_tempo(ctx, dur, palavras, s["chat"], s["comentarios"], s.get("audio"))
+    segs = fonte.frases(palavras)
+    mn, mx = candidatos.OBJETIVOS[objetivo][:2]
+    avisar("Procurando o que você pediu", 0.4)
+    with httpx.Client() as cliente:
+        achados = mpedido.encontrar(segs, pedido, max(3, quantos), mn, mx, cfg, cliente)
+        cands = []
+        for c in achados:
+            ini = candidatos._encaixar_inicio(c["inicio"], segs, silencios, 3)
+            fim = candidatos._encaixar_fim(c["fim"], segs, silencios, 3)
+            if fim - ini > mx:  # longo demais para o objetivo: fica com o começo
+                fim = candidatos._encaixar_fim(ini + mx - 6, segs, silencios, 4)
+            if fim - ini < mn * 0.85:  # curto demais: estende até o mínimo
+                fim = candidatos._encaixar_fim(ini + mn, segs, silencios, 6)
+            fim = min(fim, float(dur or fim))
+            if fim - ini < mn * 0.85 or fim - ini > mx + 5:
+                continue
+            if any(not (fim <= o["inicio"] or ini >= o["fim"]) for o in cands):
+                continue
+            nota = np.asarray(lt["nota"])
+            meio = min(len(nota) - 1, max(0, int((ini + fim) / 2))) if len(nota) else 0
+            cands.append({"inicio": round(ini, 2), "fim": round(fim, 2), "pico": meio, "nota_sinal": round(float(nota[meio]) if len(nota) else 0.5, 3),
+                          "aderencia": c["aderencia"], "motivo_pedido": c["motivo"]})
+        if not cands:
+            _salvar(arq, [])
+            return []
+        avisar("Escolhendo os melhores cortes", 0.55)
+        julgados = juiz.julgar(cands, segs, ctx, lt["tipo"], objetivo, lambda a, b: sinais.resumo_sinais(lt, a, b), cfg, cliente, pedido=pedido)
+    for c in julgados:
+        c["tipo"] = lt["tipo"]
+        if not c.get("juiz"):  # sem IA no juiz: o motivo vem da busca do pedido
+            c["porque"] = c.get("motivo_pedido") or c["porque"]
+    _salvar(arq, julgados)
+    return julgados
+
+
 def palavras_do_trecho(s: dict, ini: float, fim: float) -> list[dict]:
     """Palavras do corte com tempo relativo ao início do corte (das legendas do YouTube; ver montar.palavras_corte)."""
     todas = s.get("palavras") or s.get("palavras_whisper") or []
