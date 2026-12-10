@@ -221,3 +221,12 @@ def test_aviso_quando_tela_dividida_nao_da(tmp_path):
     (tmp_path / montar.AVISO_DIVIDIDA).touch()
     assert "seguir o rosto" in montar.aviso_enquadramento(origem, "dividida")
     assert montar.aviso_enquadramento(origem, "rosto") is None
+
+
+def test_sql_sem_funcao_so_do_sqlite():
+    # produção roda em Postgres (produtos_core.banco_pg traduz ? e INSERT OR IGNORE, mas não funções JSON do SQLite).
+    # A v0.4.0 caiu com 500 em /api/conta por causa de json_extract.
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parent.parent / "app"
+    achados = [str(p) for p in raiz.rglob("*.py") if any(f in p.read_text(encoding="utf-8") for f in ("json_extract(", "json_each(", "GLOB "))]
+    assert not achados, achados

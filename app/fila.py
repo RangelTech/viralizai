@@ -423,8 +423,9 @@ def uso_mes(db: Banco, usuario: int) -> dict:
                       WHERE t.usuario=? AND t.criado>? AND f.k<? AND f.estado<>'erro'""", (usuario, inicio, K_BASE))["n"]
     anim = db.um("SELECT COUNT(*) n FROM trabalhos WHERE usuario=? AND tipo='animacao' AND criado>? AND estado<>'erro'", (usuario, inicio))["n"]
     # corte do modo manual conta 1; ajuste de um corte que o cliente já recebeu (entrada.ajuste) não conta
-    manual = db.um("""SELECT COUNT(*) n FROM trabalhos WHERE usuario=? AND tipo='manual' AND criado>? AND estado<>'erro'
-                      AND json_extract(entrada,'$.ajuste') IS NULL""", (usuario, inicio))["n"]
+    # filtro em Python: produção é Postgres (produtos_core.banco_pg) e json_extract só existe no SQLite
+    manual = sum(1 for r in db.todos("SELECT entrada FROM trabalhos WHERE usuario=? AND tipo='manual' AND criado>? AND estado<>'erro'",
+                                     (usuario, inicio)) if not json.loads(r["entrada"] or "{}").get("ajuste"))
     return {"cortes": cortes + manual, "animacoes": anim}
 
 
