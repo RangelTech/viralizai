@@ -54,7 +54,7 @@ class Config:
     google_client_secret: str = ""
     estudio_base: str = "https://api.segundocerebro.pro/v1"    # llm-access (Vídeo com IA pela Runware)
     estudio_efeito: str = "video-viral"
-    estudio_key: str = ""   # chave do Estúdio na central; vazia = a mesma do llm_key (instalação de parceiro usa a dela, spec 101)
+    estudio_key: str = ""   # mídia na central (Estúdio, imagem, transcrição); vazia = a mesma do llm_key (spec 101)
     imagem_modelo: str = "cx/gpt-image-2"
     pexels_key: str = ""
     pixabay_key: str = ""

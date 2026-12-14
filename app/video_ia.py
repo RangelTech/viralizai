@@ -63,7 +63,7 @@ def previa(db, u: dict, pedido: str, molde: str, ajuste: str, cfg) -> dict:
         raise HTTPException(503, "A IA está ocupada agora. Tenta de novo em 1 minuto.")
     img = None
     try:
-        r = httpx.post(cfg.llm_base + "/images/generations", headers={"Authorization": f"Bearer {cfg.llm_key}"}, timeout=180,
+        r = httpx.post(cfg.estudio_base + "/images/generations", headers={"Authorization": f"Bearer {cfg.estudio_key or cfg.llm_key}"}, timeout=180,
                        json={"model": cfg.imagem_modelo, "prompt": d.get("imagem") or d.get("video"), "size": "1024x1536", "n": 1})
         r.raise_for_status()
         item = r.json()["data"][0]

@@ -158,7 +158,8 @@ def _transcrever_um(audio: Path, cfg: Config, cliente: httpx.Client, tentativas:
     for k in range(tentativas):
         try:
             with open(audio, "rb") as f:
-                r = cliente.post(cfg.llm_base + "/audio/transcriptions", headers={"Authorization": f"Bearer {cfg.llm_key}"},
+                r = cliente.post(cfg.estudio_base + "/audio/transcriptions",  # mídia fica na central (spec 101)
+                                 headers={"Authorization": f"Bearer {cfg.estudio_key or cfg.llm_key}"},
                                  files={"file": ("audio.ogg", f, "audio/ogg")},
                                  data={"language": "pt", "response_format": "verbose_json"}, timeout=1800)
             if r.status_code < 500:
