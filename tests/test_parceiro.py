@@ -36,7 +36,7 @@ def test_planos_e_checkout_sao_os_do_parceiro_sem_olhar_o_host(fernando):
 
 
 def test_imagens_do_parceiro_existem(fernando):
-    for f in ("foto", "perfil", "ram"):
+    for f in ("foto", "perfil", "ram", "cena_ram", "cena_mustang", "cena_rosto", "cena_bandeira"):
         assert fernando.get(f"/s/img/fernando/{f}.webp").status_code == 200
 
 
