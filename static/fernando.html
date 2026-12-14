@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Viralizaí do Fernando Callacio · R$ 1 mil a 10 mil/mês com vídeo</title>
 <meta name="description" content="A IA corta live, cria animação, edita o seu material e posta sozinha no TikTok e Instagram — sem você gravar, editar ou aparecer. Uma máquina de vídeo que trabalha enquanto você dorme. Começa em 2 minutos.">
-<meta property="og:title" content="R$ 1 mil a 10 mil por mês. Sem mostrar o rosto. Sem vender nada. Sem gravar."><meta property="og:image" content="/s/img/fernando/og.webp?v=1">
+<meta property="og:title" content="R$ 1 mil a 10 mil por mês. Sem mostrar o rosto. Sem vender nada. Sem gravar."><meta property="og:image" content="/s/img/fernando/perfil.webp?v=1">
 <meta name="theme-color" content="#0a0907">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800;900&family=Nunito+Sans:wght@400;600;700;800;900&family=Anton&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
@@ -96,8 +96,13 @@
   body.pitador .cel .leg{border-color:#dcb56566}
   body.pitador section.sep{border-top:1px solid #2b271f}
   body.pitador .hero::after{background:linear-gradient(180deg,rgba(10,9,7,.2),rgba(10,9,7,.1) 35%,var(--bg) 96%),linear-gradient(90deg,rgba(10,9,7,.85),transparent 66%)}
-  /* computador: a foto real do Fernando é em pé; aparece inteira, encostada à direita (ele e o Mustang à vista) */
-  @media(min-width:800px){body.pitador .hero .fundo{background-size:auto 100%!important;background-position:right bottom!important;background-repeat:no-repeat;background-color:var(--bg);animation:none;transform:none}
+  /* cenas sem foto (só 3 fotos reais do Fernando na página): fundo escuro com brilho dourado */
+  body.pitador .cena.sem-foto{min-height:0;padding:96px 0;background:radial-gradient(800px 400px at 80% 50%,rgba(220,181,101,.12),transparent 70%),var(--bg)}
+  body.pitador .cena.sem-foto::after{display:none}
+  @media(max-width:799px){body.pitador .cena.sem-foto{padding:72px 0}body.pitador .cena.sem-foto .c{margin-top:0}}
+  /* computador: fotos reais (perfil quadrada, Mustang em pé) inteiras, encostadas à direita */
+  @media(min-width:800px){body.pitador .cena.retrato .fundo{background-size:auto 100%!important;background-position:right bottom!important;background-repeat:no-repeat;background-color:var(--bg);transform:none!important}
+    body.pitador .hero .fundo{background-size:auto 100%!important;background-position:right bottom!important;background-repeat:no-repeat;background-color:var(--bg);animation:none;transform:none}
     body.pitador .hero::after{background:linear-gradient(90deg,var(--bg) 0%,var(--bg) 40%,rgba(10,9,7,.6) 56%,rgba(10,9,7,0) 72%),linear-gradient(180deg,rgba(10,9,7,0) 75%,var(--bg) 100%)}}
   @media(max-width:799px){body.pitador .hero::after{background:linear-gradient(180deg,rgba(10,9,7,.05) 50%,var(--bg) 100%)}}
 </style>
@@ -107,7 +112,7 @@
 <nav class="top"><div class="logo"><i></i><span>Viraliz<b>aí</b></span></div><a class="ent" href="/entrar?entrar=1">Entrar</a></nav>
 
 <header class="hero">
-  <div class="fundo" style="background-image:url('/s/img/fernando/foto.webp?v=1')"></div>
+  <div class="fundo" style="background-image:url('/s/img/fernando/perfil.webp?v=1')"></div>
   <div class="c">
     <div class="urgente"><u-i class=i-flame></u-i> R$ 1 MIL A 10 MIL POR MÊS · SEM APARECER</div>
     <h1 class="t">Ganhe de <span class="cor">1 mil a 10 mil por mês</span> sem mostrar o rosto. Sem vender. Sem gravar.</h1>
@@ -130,8 +135,8 @@
   </div>
 </div></section>
 
-<section class="cena">
-  <div class="fundo" style="background-image:url('/s/img/fernando/mustang_celular.webp?v=1')"></div>
+<section class="cena retrato">
+  <div class="fundo" style="background-image:url('/s/img/fernando/ram.webp?v=1')"></div>
   <div class="c"><div class="txt aparece">
     <h2 class="t">Enquanto a galera rola o feed, <span class="cor">seu dinheiro entra na conta.</span></h2>
     <p class="fala">Todos passam horas no celular. No Viralizaí, <b>cada minuto vira um vídeo postado</b> — e cada vídeo vira <b>dinheiro na sua conta</b>. A IA faz todo o pesado; você só aproveita o resultado. Tão simples que até quem odeia vídeo consegue começar hoje.</p>
@@ -196,8 +201,8 @@
   </div>
 </div></section>
 
-<section class="cena" id="ganhar">
-  <div class="fundo" style="background-image:url('/s/img/fernando/mustang_noite.webp?v=1')"></div>
+<section class="cena retrato" id="ganhar">
+  <div class="fundo" style="background-image:url('/s/img/fernando/foto.webp?v=1')"></div>
   <div class="c"><div class="txt aparece">
     <h2 class="t">Veja quanto <span class="cor">você pode ganhar</span></h2>
     <div class="calc" style="margin-top:18px">
@@ -219,8 +224,7 @@
   <div class="moedas" id="moedas"></div>
 </div></section>
 
-<section class="cena">
-  <div class="fundo" style="background-image:url('/s/img/fernando/mustang_por_do_sol.webp?v=1')"></div>
+<section class="cena sem-foto">
   <div class="c"><div class="txt aparece">
     <div class="preco-por">7 DIAS</div>
     <h2 class="t">de garantia. <span class="cor">Risco zero.</span></h2>
@@ -229,8 +233,7 @@
   </div></div>
 </section>
 
-<section class="cena">
-  <div class="fundo" style="background-image:url('/s/img/fernando/mustang_garagem.webp?v=1')"></div>
+<section class="cena sem-foto">
   <div class="c"><div class="txt aparece">
     <h2 class="t">Daqui a 2 minutos você tem <span class="cor">um vídeo pronto.</span></h2>
     <p class="fala">Com o seu @, pronto pra postar. É só clicar — depois é só acompanhar o dinheiro entrar. <b>Hoje é dia de começar.</b></p>
