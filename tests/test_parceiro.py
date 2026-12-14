@@ -16,7 +16,7 @@ def _app(tmp_path, **k):
 
 @pytest.fixture
 def fernando(tmp_path):
-    return _app(tmp_path, parceiro="fernando", landing="fernando.html", checkout_fundo="/s/img/fernando/checkout.webp?v=1",
+    return _app(tmp_path, parceiro="fernando", landing="fernando.html", checkout_fundo="/s/img/fernando/gpt_checkout.webp?v=1",
                 checkout_fundo_alt="Fernando Callacio no Mustang")
 
 
@@ -36,7 +36,7 @@ def test_planos_e_checkout_sao_os_do_parceiro_sem_olhar_o_host(fernando):
 
 
 def test_imagens_do_parceiro_existem(fernando):
-    for f in ("hero", "carro", "farol", "checkout", "og"):
+    for f in ("gpt_hero", "gpt_aponta", "gpt_dinheiro", "gpt_comemora", "gpt_checkout", "og"):
         assert fernando.get(f"/s/img/fernando/{f}.webp").status_code == 200
 
 
@@ -64,3 +64,10 @@ def test_toda_chamada_de_chat_pede_resposta_sem_streaming():
             if '"/chat/completions"' in l and '"stream": False' not in "\n".join(linhas[i:i + 3]):
                 faltam.append(f"{p}:{i + 1}")
     assert not faltam, faltam
+
+
+def test_checkout_do_parceiro_tem_as_cores_dele_e_o_script_valido(fernando, tmp_path):
+    html = fernando.get("/checkout/piloto").text
+    assert "/s/parceiro/fernando.css" in html and fernando.get("/s/parceiro/fernando.css").status_code == 200
+    assert r'.replace(/["\\]/g' in html  # regex do fundo válida (com uma barra só ela quebrava o script inteiro)
+    assert "/s/parceiro/" not in _app(tmp_path / "x").get("/checkout/piloto").text  # sem parceiro, checkout de sempre

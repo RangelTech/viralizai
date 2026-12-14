@@ -1,0 +1,15 @@
+/* Checkout do Viralizaí do Fernando Callacio (spec 101): identidade do Pitador. Carregado depois do CSS base. */
+body.vice{--bg:#0a0907;--card:#15130f;--linha:#2b271f;--txt:#f1eadb;--txt2:#a29c8e;--cor:#dcb565;--cor2:#c79c45;--ciano:#dcb565;--sol:#c79c45;--contra:#0a0907;--brilho:rgba(220,181,101,.45);
+  font-family:"Nunito Sans",Inter,system-ui,sans-serif;background:var(--bg)}
+body.vice .t,body.vice .caixa h1,body.vice .preco{font-family:Poppins,"Segoe UI",sans-serif;font-weight:900;text-shadow:none}
+body.vice .caixa{background:rgba(21,19,15,.92);border-color:#2b271f}
+body.vice .caixa h1 .cor{color:var(--cor)}
+body.vice input,body.vice select,body.vice .abas{background:#0d0b08;border-color:#2b271f;color:var(--txt)}
+body.vice .abas button[aria-pressed=true]{background:var(--cor);color:var(--contra)}
+body.vice .btn{background:linear-gradient(90deg,#f3d58f,var(--cor) 55%,#c79c45);color:var(--contra);box-shadow:0 14px 40px var(--brilho)}
+body.vice .btn:hover{background:linear-gradient(90deg,var(--cor),#c79c45)}
+body.vice .copia button{background:#2b271f}
+body.vice .logo b{color:var(--cor)}
+body.vice .logo i{background:#e0262b;box-shadow:0 0 14px #e0262b}
+body.vice .fundo-ck::after{background:linear-gradient(90deg,var(--bg) 0,rgba(10,9,7,.92) 38%,rgba(10,9,7,.35) 62%,rgba(10,9,7,0) 80%)}
+@media(max-width:799px){body.vice .fundo-ck::after{background:linear-gradient(180deg,rgba(10,9,7,0) 55%,var(--bg) 100%)}}

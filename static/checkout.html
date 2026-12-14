@@ -108,7 +108,7 @@
   fetch('/api/checkout/' + plano).then((r) => r.ok ? r.json() : Promise.reject()).then((j) => {
     const p = j.plano; preco = p.preco
     const fundo = document.querySelector('.fundo-ck')
-    if (j.fundo) { fundo.style.backgroundImage = 'url("' + String(j.fundo).replace(/["\]/g, '') + '")'; fundo.setAttribute('aria-label', j.fundo_alt || '') }
+    if (j.fundo) { fundo.style.backgroundImage = 'url("' + String(j.fundo).replace(/["\\]/g, '') + '")'; fundo.setAttribute('aria-label', j.fundo_alt || '') }
     $('#p-nome').textContent = p.nome; $('#p-preco').innerHTML = brl(p.preco) + '<small>/mês</small>'
     $('#p-itens').innerHTML = (p.itens || []).map((i) => '<li>' + i.replace(/</g, '&lt;') + '</li>').join('')
     $('#pagar').textContent = 'PAGAR ' + brl(p.preco)

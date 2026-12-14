@@ -1168,10 +1168,16 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         return (request.headers.get("cf-connecting-ip") or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
                 or (request.client.host if request.client else ""))
 
+    css_parceiro = ESTATICO / "parceiro" / f"{cfg.parceiro}.css" if cfg.parceiro else None
+    checkout_html = (ESTATICO / "checkout.html").read_text(encoding="utf-8")
+    if css_parceiro is not None and css_parceiro.is_file():  # cores do parceiro por cima do CSS base (spec 101)
+        fontes = '<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@700;800;900&family=Nunito+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">'
+        checkout_html = checkout_html.replace("</head>", f'{fontes}<link rel="stylesheet" href="/s/parceiro/{cfg.parceiro}.css?v=1"></head>', 1)
+
     @app.get("/checkout/{plano}", response_class=HTMLResponse)
     def checkout_pagina(plano: str):
         oferta_fael(plano)
-        return FileResponse(ESTATICO / "checkout.html")
+        return HTMLResponse(checkout_html)
 
     @app.get("/api/checkout/{plano}")
     def checkout_dados(plano: str):
