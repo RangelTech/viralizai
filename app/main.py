@@ -169,7 +169,7 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         nome, zap = _campos(b)
         if zap and len(zap) <= 11:
             zap = "55" + zap
-        origem = "fael" if "fael" in (request.headers.get("referer") or "") else (b.get("origem") or "rangel")
+        origem = "fael" if cfg.parceiro or "fael" in (request.headers.get("referer") or "") else (b.get("origem") or "rangel")
         db.exec("UPDATE usuarios SET nome=?, whatsapp=?, origem=COALESCE(origem,?) WHERE id=?", (nome, zap or None, str(origem)[:10], u["id"]))
 
     # cadastro (com nome, WhatsApp e aceite), senha, entrar por link, esqueci a senha, captcha e limites: módulo comum (spec 57 §5A)
@@ -1176,7 +1176,8 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
     @app.get("/api/checkout/{plano}")
     def checkout_dados(plano: str):
         p, _ = oferta_fael(plano)
-        return {"plano": p, "sdk_client_id": cfg.cakto_fael_client_id, "ativo": pag_fael.configurado}
+        return {"plano": p, "sdk_client_id": cfg.cakto_fael_client_id, "ativo": pag_fael.configurado,
+                "fundo": cfg.checkout_fundo, "fundo_alt": cfg.checkout_fundo_alt}
 
     @app.post("/api/checkout/{plano}/pagar")
     async def checkout_pagar(plano: str, request: Request):
@@ -1215,10 +1216,19 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
 
     # ------------------------------------------------ páginas
     def eh_fael(request: Request) -> bool:
+        """Landing de parceiro (origem "fael" no banco): o Fael pelo host, ou a instalação inteira de um parceiro (spec 101)."""
+        if cfg.parceiro:
+            return True
         return "fael" in (request.headers.get("host") or "").lower() or request.query_params.get("fael") == "1"
+
+    landing_fixa = ESTATICO / Path(cfg.landing).name if cfg.landing else None
+    if landing_fixa is not None and not landing_fixa.is_file():
+        raise RuntimeError(f"VIRALIZAI_LANDING aponta para um arquivo que não existe: {cfg.landing}")
 
     @app.get("/", response_class=HTMLResponse)
     def inicio(request: Request):
+        if landing_fixa is not None:
+            return FileResponse(landing_fixa)
         return FileResponse(ESTATICO / ("fael.html" if eh_fael(request) else "index.html"))
 
     @app.get("/entrar", response_class=HTMLResponse)

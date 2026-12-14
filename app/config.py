@@ -61,6 +61,10 @@ class Config:
     posta_base: str = "https://postaai.rangeltech.net"
     pn_url: str = "http://perfil-navegador:8000"   # perfil-navegador (rede interna): login e publicação nas redes
     pn_token: str = ""
+    parceiro: str = ""                  # instalação de um parceiro só (spec 101): todo acesso vê os planos/checkout do parceiro
+    landing: str = ""                   # página da raiz (arquivo em static/); vazio = index.html ou fael.html pelo host
+    checkout_fundo: str = "/s/img/checkout_fundo.webp?v=1"
+    checkout_fundo_alt: str = "Fael mostrando o saldo da conta no celular"
 
 
 def carregar() -> Config:
@@ -107,4 +111,8 @@ def carregar() -> Config:
         posta_base=_e("POSTA_BASE", "https://postaai.rangeltech.net").rstrip("/"),
         pn_url=_e("PN_URL", "http://perfil-navegador:8000").rstrip("/"),
         pn_token=_e("PN_TOKEN", ""),
+        parceiro=_e("PARCEIRO", "").strip().lower(),
+        landing=_e("LANDING", "").strip(),
+        checkout_fundo=_e("CHECKOUT_FUNDO", "/s/img/checkout_fundo.webp?v=1"),
+        checkout_fundo_alt=_e("CHECKOUT_FUNDO_ALT", "Fael mostrando o saldo da conta no celular"),
     )

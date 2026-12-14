@@ -13,7 +13,7 @@
   /* Checkout transparente (ordem do Lucas 25/11): Fael no fundo mostrando o banco, formulário na frente. */
   body{min-height:100svh}
   .caixa section{padding:0;background:none}
-  .fundo-ck{position:fixed;inset:0;background:url('/s/img/checkout_fundo.webp?v=1') 78% 12%/cover no-repeat;z-index:0}
+  .fundo-ck{position:fixed;inset:0;background:var(--bg) 78% 12%/cover no-repeat;z-index:0}
   .fundo-ck::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--bg) 0,rgba(11,6,20,.92) 38%,rgba(11,6,20,.35) 62%,rgba(11,6,20,0) 80%)}
   .ck{position:relative;z-index:1;min-height:100svh;display:flex;align-items:center;padding:96px 6vw 48px}
   .caixa{width:min(480px,100%);background:rgba(22,13,36,.88);backdrop-filter:blur(14px);border:1px solid var(--linha);border-radius:24px;padding:28px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
@@ -46,7 +46,7 @@
 </head>
 <body class="vice">
 <nav class="top"><a class="logo" href="/" style="text-decoration:none;color:inherit"><i></i><span>Viraliz<b>aí</b></span></a></nav>
-<div class="fundo-ck" role="img" aria-label="Fael mostrando o saldo da conta no celular"></div>
+<div class="fundo-ck" role="img" aria-label=""></div>
 <main class="ck">
   <div class="caixa">
     <section id="v-form">
@@ -107,6 +107,8 @@
 
   fetch('/api/checkout/' + plano).then((r) => r.ok ? r.json() : Promise.reject()).then((j) => {
     const p = j.plano; preco = p.preco
+    const fundo = document.querySelector('.fundo-ck')
+    if (j.fundo) { fundo.style.backgroundImage = 'url("' + String(j.fundo).replace(/["\]/g, '') + '")'; fundo.setAttribute('aria-label', j.fundo_alt || '') }
     $('#p-nome').textContent = p.nome; $('#p-preco').innerHTML = brl(p.preco) + '<small>/mês</small>'
     $('#p-itens').innerHTML = (p.itens || []).map((i) => '<li>' + i.replace(/</g, '&lt;') + '</li>').join('')
     $('#pagar').textContent = 'PAGAR ' + brl(p.preco)
