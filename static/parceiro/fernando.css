@@ -13,3 +13,6 @@ body.vice .logo b{color:var(--cor)}
 body.vice .logo i{background:#e0262b;box-shadow:0 0 14px #e0262b}
 body.vice .fundo-ck::after{background:linear-gradient(90deg,var(--bg) 0,rgba(10,9,7,.92) 38%,rgba(10,9,7,.35) 62%,rgba(10,9,7,0) 80%)}
 @media(max-width:799px){body.vice .fundo-ck::after{background:linear-gradient(180deg,rgba(10,9,7,0) 55%,var(--bg) 100%)}}
+/* computador: foto real em pé, inteira à direita */
+@media(min-width:800px){body.vice .fundo-ck{background-size:auto 100%!important;background-position:right bottom!important;background-repeat:no-repeat}
+  body.vice .fundo-ck::after{background:linear-gradient(90deg,var(--bg) 0,var(--bg) 42%,rgba(10,9,7,.5) 58%,rgba(10,9,7,0) 74%)}}

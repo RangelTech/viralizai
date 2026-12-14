@@ -16,7 +16,7 @@ def _app(tmp_path, **k):
 
 @pytest.fixture
 def fernando(tmp_path):
-    return _app(tmp_path, parceiro="fernando", landing="fernando.html", checkout_fundo="/s/img/fernando/gpt_checkout.webp?v=1",
+    return _app(tmp_path, parceiro="fernando", landing="fernando.html", checkout_fundo="/s/img/fernando/foto.webp?v=1",
                 checkout_fundo_alt="Fernando Callacio no Mustang")
 
 
@@ -36,7 +36,7 @@ def test_planos_e_checkout_sao_os_do_parceiro_sem_olhar_o_host(fernando):
 
 
 def test_imagens_do_parceiro_existem(fernando):
-    for f in ("gpt_hero", "gpt_aponta", "gpt_dinheiro", "gpt_comemora", "gpt_checkout", "og"):
+    for f in ("foto", "mustang_celular", "mustang_noite", "mustang_por_do_sol", "mustang_garagem", "og"):
         assert fernando.get(f"/s/img/fernando/{f}.webp").status_code == 200
 
 
