@@ -268,7 +268,7 @@ def _escolher_janela(segs_jan: list[dict], segs: list[dict], dur: float, cfg: Co
     for modelo in dict.fromkeys([cfg.llm_planejador, cfg.llm_modelo]):  # planejador (melhor julgamento) e, se falhar, o modelo da casa
         corpo["model"] = modelo
         try:
-            r = cliente.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, json=corpo, timeout=300)
+            r = cliente.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, json={**corpo, "stream": False}, timeout=300)
             r.raise_for_status()
             bruto = _json_da_resposta(r.json()["choices"][0]["message"]["content"])
             cortes = validar_cortes(bruto.get("cortes") or [], segs, dur, trocas)

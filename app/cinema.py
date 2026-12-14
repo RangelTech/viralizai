@@ -107,7 +107,7 @@ def _chat(modelo: str, prompt: str, cfg, json_obj: bool, max_tokens: int = 6000,
         corpo["response_format"] = {"type": "json_object"}
     if _eh_casa(modelo):
         corpo["chat_template_kwargs"] = {"enable_thinking": False}
-    r = httpx.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, json=corpo, timeout=420)
+    r = httpx.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, json={**corpo, "stream": False}, timeout=420)
     r.raise_for_status()
     return re.sub(r"<think>.*?</think>", "", r.json()["choices"][0]["message"]["content"] or "", flags=re.S)
 

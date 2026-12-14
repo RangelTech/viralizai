@@ -52,3 +52,15 @@ def test_sem_parceiro_o_fael_e_a_rangel_continuam_iguais(tmp_path):
     pl = c.get("/api/planos", headers={"host": "viralizai.rangeltech.net"}).json()["planos"]
     assert not any(p["checkout"].startswith("/checkout/") for p in pl)
     assert c.get("/api/checkout/corte").json()["fundo"] == "/s/img/checkout_fundo.webp?v=1"
+
+
+def test_toda_chamada_de_chat_pede_resposta_sem_streaming():
+    """O 9Router responde em SSE quando o pedido não diz stream (spec 101): toda chamada de chat manda stream=False."""
+    from pathlib import Path
+    faltam = []
+    for p in Path("app").rglob("*.py"):
+        linhas = p.read_text(encoding="utf-8").split("\n")
+        for i, l in enumerate(linhas):
+            if '"/chat/completions"' in l and '"stream": False' not in "\n".join(linhas[i:i + 3]):
+                faltam.append(f"{p}:{i + 1}")
+    assert not faltam, faltam

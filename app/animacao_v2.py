@@ -91,7 +91,7 @@ def _llm(prompt: str, cfg, temperatura: float = 0.8) -> dict:
     for modelo in [cfg.llm_modelo, cfg.llm_planejador or cfg.llm_modelo]:
         try:
             r = httpx.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, timeout=180,
-                           json={"model": modelo, "temperature": temperatura, "max_tokens": 3500, "response_format": {"type": "json_object"},
+                           json={"stream": False, "model": modelo, "temperature": temperatura, "max_tokens": 3500, "response_format": {"type": "json_object"},
                                  "chat_template_kwargs": {"enable_thinking": False}, "messages": [{"role": "user", "content": prompt}]})
             r.raise_for_status()
             return _json(r.json()["choices"][0]["message"]["content"])

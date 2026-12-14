@@ -80,7 +80,7 @@ def encontrar(segs: list[dict], pedido: str, n: int, mn: float, mx: float, cfg, 
             if "qwen" in modelo or modelo.startswith("rt-geral"):
                 corpo["chat_template_kwargs"] = {"enable_thinking": False}
             try:
-                r = cliente.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, json=corpo, timeout=200)
+                r = cliente.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, json={**corpo, "stream": False}, timeout=200)
                 r.raise_for_status()
                 j = _json(r.json()["choices"][0]["message"]["content"])
             except Exception as e:  # noqa: BLE001

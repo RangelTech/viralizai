@@ -92,7 +92,7 @@ def julgar(cands: list[dict], segs: list[dict], ctx: dict, tipo: str, objetivo: 
     for modelo in modelos or [cfg.llm_modelo, cfg.llm_modelo]:  # 2 tentativas
         try:
             r = cliente.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, timeout=240,
-                             json={"model": modelo, "temperature": 0.3, "max_tokens": 6000, "chat_template_kwargs": {"enable_thinking": False},
+                             json={"stream": False, "model": modelo, "temperature": 0.3, "max_tokens": 6000, "chat_template_kwargs": {"enable_thinking": False},
                                    "response_format": {"type": "json_object"},
                                    "messages": [{"role": "user", "content": prompt}]})
             r.raise_for_status()

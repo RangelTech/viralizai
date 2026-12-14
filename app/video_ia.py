@@ -40,7 +40,7 @@ Responda SÓ com JSON: {{"video": "...", "imagem": "...", "legenda": "..."}}"""
 
 def _llm(cfg, prompt: str) -> dict:
     r = httpx.post(cfg.llm_base + "/chat/completions", headers={"Authorization": f"Bearer {cfg.llm_key}"}, timeout=120,
-                   json={"model": cfg.llm_modelo, "temperature": 0.7, "max_tokens": 900, "response_format": {"type": "json_object"},
+                   json={"stream": False, "model": cfg.llm_modelo, "temperature": 0.7, "max_tokens": 900, "response_format": {"type": "json_object"},
                          "chat_template_kwargs": {"enable_thinking": False}, "messages": [{"role": "user", "content": prompt}]})
     r.raise_for_status()
     return _json(r.json()["choices"][0]["message"]["content"])
