@@ -115,7 +115,7 @@ def fazer(db, t: dict, entrada: dict, pasta: Path, cfg, avisar) -> dict:
         p = Path(cfg.dados) / "previas" / entrada["imagem"]
         if p.exists():
             corpo["inputs"] = {"frameImages": [{"inputImage": "data:image/jpeg;base64," + base64.b64encode(p.read_bytes()).decode(), "frame": "first"}]}
-    h = {"Authorization": f"Bearer {cfg.llm_key}"}
+    h = {"Authorization": f"Bearer {cfg.estudio_key or cfg.llm_key}"}  # Estúdio fica na central (spec 101)
     avisar("Criando seu vídeo", 0.1)
     r = httpx.post(cfg.estudio_base + "/estudio/gerar", headers=h, json=corpo, timeout=120)
     if r.status_code >= 400:
