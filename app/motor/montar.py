@@ -353,12 +353,13 @@ def personalizado(s: dict, pasta_fonte: Path, corte: dict, perfil: dict, destino
     ini = max(corte["inicio"] + var["d_ini"], desloc)
     fim = min(corte["fim"] + var["d_fim"], desloc + duracao(arq))
     from app.motor import traduz
-    palavras = traduz.para_pt(palavras_corte(s, pasta_fonte, arq, desloc, ini, fim), s.get("lingua"), cfg, pasta_fonte)  # legenda sempre em PT
+    idioma = perfil.get("idioma") or "pt"
+    palavras = traduz.para_idioma(palavras_corte(s, pasta_fonte, arq, desloc, ini, fim), s.get("lingua"), idioma, cfg, pasta_fonte)
     redes = [r for r in (perfil.get("redes") or ["tiktok"]) if r in estilo.REDES] or ["tiktok"]
     # 1 vídeo só, com as margens da rede mais restritiva (TikTok cobre mais): serve para todas as redes e custa 1 encode
     margem = "tiktok" if "tiktok" in redes or len(redes) > 1 else redes[0]
     a = destino_pasta / f"{nome}.ass"
-    a.write_text(estilo.ass(palavras, fim - ini, corte.get("gancho") or "", margem, perfil.get("arroba") or "",
+    a.write_text(estilo.ass(palavras, fim - ini, traduz.texto(corte.get("gancho") or "", idioma, cfg), margem, perfil.get("arroba") or "",
                             perfil.get("cor") or estilo.COR_PADRAO, perfil.get("legenda", True), perfil.get("modelo_legenda") or "karaoke",
                             perfil.get("posicao_titulo") or "cima", q != "padrao"), encoding="utf-8")
     dest = destino_pasta / f"{nome}.mp4"
@@ -393,7 +394,7 @@ def manual(s: dict, pasta_fonte: Path, trechos: list[tuple[float, float]], ganch
         if b - a < 0.5:
             continue
         partes.append((arq, a, b))
-        ws = traduz.para_pt(palavras_corte(s, pasta_fonte, arq, desloc, ini, fim), s.get("lingua"), cfg, pasta_fonte)
+        ws = traduz.para_idioma(palavras_corte(s, pasta_fonte, arq, desloc, ini, fim), s.get("lingua"), perfil.get("idioma") or "pt", cfg, pasta_fonte)
         palavras += [{**w, "start": round(w["start"] + t0, 2), "end": round(w["end"] + t0, 2)} for w in ws if 0 <= w["start"] < b - a]
         t0 += b - a
     if not partes:

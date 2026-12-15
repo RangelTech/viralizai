@@ -846,12 +846,15 @@ async function telaEstilo() {
     <h2>Onde você posta</h2><div class="pilulas" id="redes">${[["tiktok", "TikTok"], ["instagram", "Instagram"], ["youtube", "YouTube Shorts"]].map(([c, n]) => `<button class="pilula ${e.redes.includes(c) ? "sel" : ""}" data-c="${c}">${n}</button>`).join("")}</div>
     <h2>Cor</h2><div class="moldura" id="mold">${Object.entries(MOLDURAS).map(([k, c]) => `<button data-m="${k}" class="${e.moldura === k ? "sel" : ""}"><span style="background:${c};color:#000">GANCHO <u-i class=i-flame></u-i></span><em>@${esc(e.arroba || "seuperfil")}</em></button>`).join("")}</div>
     <label class="check" style="margin-top:16px"><input type="checkbox" id="leg" ${e.legenda ? "checked" : ""}> Legenda palavra a palavra</label>
+    <h2>Idioma da legenda e do título</h2>${pilulas("idi", [["pt", "Português"], ["en", "English"], ["es", "Español"]], e.idioma || "pt")}
+    <p class="sub" style="margin-top:6px">A fala é traduzida para esse idioma, mesmo quando o vídeo original é de outro país.</p>
     <h2>Modelo de legenda</h2>${legendasHTML(o, e.modelo_legenda || "karaoke", e.posicao_titulo || "cima", e.cor)}
     <h2>Título no vídeo</h2>${pilulas("pos", o.posicoes.map((x) => [x.codigo, x.nome]), e.posicao_titulo || "cima")}
     <h2>Enquadramento</h2>${pilulas("enq", o.enquadramentos.map((x) => [x.codigo, x.nome]), e.enquadramento || "auto")}
     <h2>Qualidade de sempre</h2>${qualidadeHTML(o, e.qualidade || "padrao")}
     <div class="acao-fixa"><button class="btn pri bloco" id="salvar">Salvar estilo</button></div>`;
-  const kit = { modelo_legenda: e.modelo_legenda || "karaoke", posicao_titulo: e.posicao_titulo || "cima", enquadramento: e.enquadramento || "auto", qualidade: e.qualidade || "padrao" };
+  const kit = { modelo_legenda: e.modelo_legenda || "karaoke", posicao_titulo: e.posicao_titulo || "cima", enquadramento: e.enquadramento || "auto", qualidade: e.qualidade || "padrao", idioma: e.idioma || "pt" };
+  ligarPilulas("idi", (v) => (kit.idioma = v));
   ligarLegendas((v) => (kit.modelo_legenda = v)); ligarPilulas("pos", (v) => { kit.posicao_titulo = v; trocarPosicaoPrevias(v, e.cor); });
   ligarPilulas("enq", (v) => (kit.enquadramento = v)); ligarQualidade((v) => (kit.qualidade = v));
   let m = e.moldura;

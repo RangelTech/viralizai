@@ -82,6 +82,7 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         e.setdefault("modelo_legenda", "karaoke")
         e.setdefault("posicao_titulo", "cima")
         e.setdefault("enquadramento", "auto")
+        e.setdefault("idioma", "pt")                 # spec 103: legenda e título em pt, en ou es
         return e
 
     def perfil_montagem(u: dict, extra: dict | None = None) -> dict:
@@ -89,7 +90,7 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         e = estilo_de(u)
         p = {"redes": e["redes"], "arroba": e.get("arroba") or "", "cor": e.get("cor") or COR_PADRAO, "legenda": e.get("legenda", True),
              "qualidade": e["qualidade"], "modelo_legenda": e["modelo_legenda"], "posicao_titulo": e["posicao_titulo"],
-             "enquadramento": e["enquadramento"]}
+             "enquadramento": e["enquadramento"], "idioma": e["idioma"]}
         p.update(extra or {})
         return p
 
@@ -226,6 +227,8 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         for k in ("legenda", "avisar_whatsapp"):
             if k in b:
                 e[k] = bool(b[k])
+        if b.get("idioma") in ("pt", "en", "es"):
+            e["idioma"] = b["idioma"]
         kit = opcoes_montagem({k: b[k] for k in ("qualidade", "modelo_legenda", "posicao_titulo", "enquadramento") if k in b})
         kit.pop("recorte_x", None)
         if kit.get("enquadramento") == "manual":
@@ -1236,6 +1239,12 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
         if landing_fixa is not None:
             return FileResponse(landing_fixa)
         return FileResponse(ESTATICO / ("fael.html" if eh_fael(request) else "index.html"))
+
+    @app.get("/en", response_class=HTMLResponse)
+    @app.get("/es", response_class=HTMLResponse)
+    def inicio_idioma(request: Request):
+        """Landing para fora do Brasil (spec 103): preço em US$, compra de 30 dias pela Cakto."""
+        return FileResponse(ESTATICO / (request.url.path.strip("/") + ".html"))
 
     @app.get("/entrar", response_class=HTMLResponse)
     def entrar_pagina():

@@ -155,6 +155,32 @@ def test_estilo_kit_de_marca_salva_e_valida(cli):
     assert e["qualidade"] == "alta" and e["modelo_legenda"] == "caixa" and e["posicao_titulo"] == "baixo" and e["enquadramento"] == "auto"
 
 
+def test_estilo_idioma_da_legenda(cli):
+    # spec 103: cliente de fora escolhe en/es; valor fora da lista é ignorado
+    c, db, _ = cli
+    _conta_paga(c)
+    assert c.get("/api/conta").json()["estilo"]["idioma"] == "pt"
+    assert c.post("/api/estilo", json={"idioma": "en"}).json()["estilo"]["idioma"] == "en"
+    assert c.post("/api/estilo", json={"idioma": "klingon"}).json()["estilo"]["idioma"] == "en"
+
+
+def test_traducao_para_o_idioma_do_cliente(monkeypatch, tmp_path):
+    from app.motor import traduz
+    pedidos = []
+
+    def falso(textos, lingua, cfg, destino="pt"):
+        pedidos.append((lingua, destino))
+        return [f"[{destino}] {t}" for t in textos]
+    monkeypatch.setattr(traduz, "_pedir", falso)
+    pal = [{"start": 0.0, "end": 0.4, "word": "Olá"}, {"start": 0.4, "end": 1.0, "word": "pessoal."}]
+    assert traduz.para_idioma(pal, "pt", "pt", None, tmp_path) == pal          # mesma língua: não traduz
+    out = traduz.para_idioma(pal, "pt", "en", None, tmp_path)
+    assert out[0]["word"] == "[en]" and pedidos[-1] == ("pt", "en") and out[-1]["end"] == 1.0
+    assert (tmp_path).glob("en_*.json")
+    assert traduz.para_pt([{"start": 0, "end": 1, "word": "Hi."}], "en", None, tmp_path)[0]["word"] == "[pt]"
+    assert traduz.texto("O MELHOR CORTE", "es", None) == "[es] O MELHOR CORTE" and traduz.texto("X", "pt", None) == "X"
+
+
 def test_modelos_de_pedido_na_api(cli):
     c, db, _ = cli
     _conta_paga(c)
@@ -230,3 +256,10 @@ def test_sql_sem_funcao_so_do_sqlite():
     raiz = Path(__file__).resolve().parent.parent / "app"
     achados = [str(p) for p in raiz.rglob("*.py") if any(f in p.read_text(encoding="utf-8") for f in ("json_extract(", "json_each(", "GLOB "))]
     assert not achados, achados
+
+
+def test_landing_em_ingles_e_espanhol(cli):
+    c, db, _ = cli
+    for k, palavra in (("en", "Get it now"), ("es", "Comprar ahora")):
+        r = c.get("/" + k)
+        assert r.status_code == 200 and palavra in r.text and "pay.cakto.com.br/" in r.text and "R$" not in r.text

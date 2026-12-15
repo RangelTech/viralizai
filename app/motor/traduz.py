@@ -1,5 +1,5 @@
-"""Legenda sempre em português (47e §1): corte de vídeo gringo tem a fala traduzida frase a frase pelo Qwen e as palavras
-traduzidas ocupam o tempo da frase original (proporcional ao tamanho de cada palavra), para o karaokê continuar no ritmo."""
+"""Legenda no idioma do cliente (47e §1; spec 103: pt, en, es): a fala de outro idioma é traduzida frase a frase pelo Qwen e as
+palavras traduzidas ocupam o tempo da frase original (proporcional ao tamanho de cada palavra), para o karaokê continuar no ritmo."""
 from __future__ import annotations
 
 import hashlib
@@ -13,8 +13,13 @@ import httpx
 log = logging.getLogger("viralizai.traduz")
 
 
-def precisa(lingua: str | None) -> bool:
-    return not (lingua or "pt").lower().startswith("pt")
+IDIOMAS = {"pt": "português do Brasil, do jeito que um brasileiro falaria",
+           "en": "American English, the way a native speaker would say it",
+           "es": "español latinoamericano, como lo diría un nativo"}
+
+
+def precisa(lingua: str | None, destino: str = "pt") -> bool:
+    return not (lingua or "pt").lower().startswith(destino if destino in IDIOMAS else "pt")
 
 
 def frases(palavras: list[dict]) -> list[list[dict]]:
@@ -33,8 +38,8 @@ def frases(palavras: list[dict]) -> list[list[dict]]:
     return out
 
 
-def _pedir(textos: list[str], lingua: str, cfg) -> list[str]:
-    prompt = ("Traduza cada frase abaixo (fala de vídeo em '" + lingua + "') para português do Brasil, do jeito que um brasileiro falaria, "
+def _pedir(textos: list[str], lingua: str, cfg, destino: str = "pt") -> list[str]:
+    prompt = ("Traduza cada frase abaixo (fala de vídeo em '" + lingua + "') para " + IDIOMAS.get(destino, IDIOMAS["pt"]) + ", "
               "curto, natural, mantendo gíria e emoção. Não explique nada. Responda só JSON {\"t\": [...]} com EXATAMENTE "
               f"{len(textos)} frases, na mesma ordem.\n\n" + "\n".join(f"{i + 1}. {t}" for i, t in enumerate(textos)))
     with httpx.Client(timeout=180) as c:
@@ -56,13 +61,29 @@ def _pedir(textos: list[str], lingua: str, cfg) -> list[str]:
 
 
 def para_pt(palavras: list[dict], lingua: str | None, cfg, cache: Path | None = None) -> list[dict]:
-    """Devolve as palavras em português com tempos. Se a fala já é PT, devolve igual. Se a IA falhar, devolve o original."""
-    if not precisa(lingua) or not palavras:
+    return para_idioma(palavras, lingua, "pt", cfg, cache)
+
+
+def texto(t: str, destino: str, cfg) -> str:
+    """Título/gancho (escrito em PT pelo motor) no idioma do cliente. Se a IA falhar, fica o original."""
+    if not t or not precisa("pt", destino):
+        return t
+    try:
+        return _pedir([t], "pt", cfg, destino)[0] or t
+    except Exception as e:  # noqa: BLE001
+        log.warning("tradução do título falhou (%s)", e)
+        return t
+
+
+def para_idioma(palavras: list[dict], lingua: str | None, destino: str, cfg, cache: Path | None = None) -> list[dict]:
+    """Devolve as palavras no idioma `destino` com tempos. Se a fala já está nele, devolve igual. Se a IA falhar, devolve o original."""
+    destino = destino if destino in IDIOMAS else "pt"
+    if not precisa(lingua, destino) or not palavras:
         return palavras
     grupos = frases(palavras)
     textos = [" ".join(str(w["word"]).strip() for w in g) for g in grupos]
     chave = hashlib.sha256(json.dumps(textos).encode()).hexdigest()[:16]
-    arq = cache / f"pt_{chave}.json" if cache else None
+    arq = cache / f"{destino}_{chave}.json" if cache else None
     trad = None
     if arq and arq.exists():
         try:
@@ -75,9 +96,9 @@ def para_pt(palavras: list[dict], lingua: str | None, cfg, cache: Path | None = 
             for i in range(0, len(textos), 15):  # lotes de 15 frases; lote que volta errado é traduzido frase a frase
                 lote = textos[i:i + 15]
                 try:
-                    trad += _pedir(lote, lingua or "en", cfg)
+                    trad += _pedir(lote, lingua or "en", cfg, destino)
                 except Exception:  # noqa: BLE001
-                    trad += [(_pedir([x], lingua or "en", cfg) or [x])[0] for x in lote]
+                    trad += [(_pedir([x], lingua or "en", cfg, destino) or [x])[0] for x in lote]
             if arq:
                 arq.parent.mkdir(parents=True, exist_ok=True)
                 arq.write_text(json.dumps(trad, ensure_ascii=False), encoding="utf-8")
