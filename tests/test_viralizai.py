@@ -482,3 +482,12 @@ def test_apagar_usuario_leva_os_arquivos(cli):
     posts = Path(cfg.dados) / "posts" / str(u["id"]); posts.mkdir(parents=True); (posts / "p.mp4").write_bytes(b"x")
     assert app.state.apagar_arquivos_usuario(u) == 3
     assert not pasta.exists() and not enviado.exists() and not posts.exists()
+
+
+def test_campanha_vira_todo_mes_e_cobra_o_promocional():
+    from datetime import date
+    from app import planos
+    assert planos.fim_campanha("2026-12-31", date(2026, 12, 16)) == "2026-12-31"
+    assert planos.fim_campanha("2026-12-31", date(2027, 1, 2)) == "2027-01-31"
+    assert planos.fim_campanha("", date(2027, 2, 10)) == "2027-02-28"
+    assert planos.PLANOS["corte"]["preco"] == 59.90 and planos.preco_cobrado(planos.PLANOS["corte"]) == 29.90

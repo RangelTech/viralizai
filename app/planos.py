@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 PLANOS = {
-    "corte": {"nome": "Corte", "preco": 29.90, "lancamento": 19.90, "cortes_mes": 30, "animacoes_mes": 0, "postar": False, "prioridade": 5,
+    # Corte: preço cheio 59,90; a campanha cobra 29,90 e o prazo vira sozinho todo fim de mês (planos.fim_campanha)
+    "corte": {"nome": "Corte", "preco": 59.90, "lancamento": 29.90, "cortes_mes": 30, "animacoes_mes": 0, "postar": False, "prioridade": 5,
               "itens": ["30 cortes por mês", "Editar meu vídeo", "Prontos pra postar"]},
     "animacao": {"nome": "Corte + Animação", "preco": 49.90, "cortes_mes": 100, "animacoes_mes": 30, "postar": False, "prioridade": 4,
                  "itens": ["100 cortes por mês", "30 animações por mês", "Editar meu vídeo", "Prontos pra postar"], "destaque": True},
@@ -66,3 +67,17 @@ def limites(plano: str) -> dict:
 def plano_minimo(recurso: str) -> str:
     """Primeiro plano que libera um recurso (para o paywall contextual)."""
     return {"animacao": "animacao", "postar": "viral", "cortes": "corte", "baixar": "corte", "piloto": "piloto"}.get(recurso, "corte")
+
+
+def fim_campanha(configurado: str = "", hoje=None) -> str:
+    """Último dia da campanha do preço promocional. Data futura configurada vale; vencida ou vazia vira o fim do mês corrente."""
+    import calendar
+    from datetime import datetime, timedelta, timezone
+    d = hoje or datetime.now(timezone(timedelta(hours=-3))).date()
+    if configurado and configurado[:10] >= d.isoformat():
+        return configurado[:10]
+    return d.replace(day=calendar.monthrange(d.year, d.month)[1]).isoformat()
+
+
+def preco_cobrado(plano: dict) -> float:
+    return float(plano.get("lancamento") or plano.get("preco") or 0)

@@ -47,7 +47,7 @@ async function paywall(motivo, plano = "corte", moedas = false) {
   const p = await planos();
   abrirFolha(`<h2 style="margin-top:0">${esc(motivo || "Escolha um plano pra continuar ")}</h2>
     <div id="pl">${p.planos.map((x) => `<div class="plano ${x.codigo === plano ? "sel" : ""}" data-c="${x.codigo}">${x.destaque ? '<span class="tag">mais escolhido</span>' : ""}
-      <b>${esc(x.nome)}</b><div class="preco">R$ ${(x.lancamento || x.preco).toFixed(2).replace(".", ",")}<small>/mês${x.lancamento ? ` · depois R$ ${x.preco.toFixed(2).replace(".", ",")}` : ""}</small></div>
+      <b>${esc(x.nome)}</b><div class="preco">R$ ${(x.lancamento || x.preco).toFixed(2).replace(".", ",")}<small>/mês${x.lancamento ? ` · <s>de R$ ${x.preco.toFixed(2).replace(".", ",")}</s>` : ""}</small></div>
       <ul>${x.itens.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>`).join("")}</div>
     <button class="btn pri bloco pulsa" id="assinar">Assinar com Pix</button>
     <p class="ajuda" style="text-align:center;margin-top:10px">Garantia de 7 dias. Cancela quando quiser.</p>`, (el) => {

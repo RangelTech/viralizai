@@ -256,7 +256,7 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
                     link = f"/checkout/{k}"  # checkout transparente (página nossa, API da Cakto do Adriano)
                 lista.append({"codigo": k, **v, **extra, "preco": planos.PRECOS_FAEL[k], "checkout": link, "direto": bool(link)})
             return {"planos": lista, "adicionais": [], "moedas": []}
-        return {"planos": [{"codigo": k, **v, "checkout": cfg.checkouts.get(k) or "", "direto": bool(cfg.checkouts.get(k)), "lancamento_ate": cfg.lancamento_ate}
+        return {"planos": [{"codigo": k, **v, "checkout": cfg.checkouts.get(k) or "", "direto": bool(cfg.checkouts.get(k)), "lancamento_ate": planos.fim_campanha(cfg.lancamento_ate)}
                            for k, v in planos.PLANOS.items() if not v.get("so_fael")],
                 "adicionais": [{"codigo": k, **v, "checkout": cfg.checkouts.get(k) or ""} for k, v in planos.ADICIONAIS.items()],
                 "moedas": [{"codigo": k, **v, "checkout": cfg.checkouts.get(k) or ""} for k, v in planos.PACOTES_MOEDAS.items()]}
@@ -1118,7 +1118,7 @@ def criar_app(cfg: Config | None = None, iniciar_fila: bool = True) -> FastAPI:
     def admin_resumo(request: Request):
         exigir_admin(request)
         ativos = db.todos("SELECT plano, COUNT(*) n FROM usuarios WHERE ativo_ate>? GROUP BY plano", (agora(),))
-        receita = sum(r["n"] * planos.PLANOS.get(r["plano"], {"preco": 0})["preco"] for r in ativos)
+        receita = sum(r["n"] * planos.preco_cobrado(planos.PLANOS.get(r["plano"], {})) for r in ativos)
         mes = agora() - 30 * 86400
         return {"produto": "viralizai", "nome": "Viralizaí", "url": cfg.base_url, "assinantes": sum(r["n"] for r in ativos),
                 "por_plano": {r["plano"]: r["n"] for r in ativos}, "receita_mensal": round(receita, 2),

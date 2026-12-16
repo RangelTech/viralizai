@@ -23,5 +23,5 @@ def test_planos_json_bate_com_o_codigo():
             continue
         codigo = _planos_do_codigo(nome)
         json_ = {p["codigo"]: p["preco"] for p in CONTRATO[chave]}
-        cod = {k: float(v["preco"]) for k, v in codigo.items() if not v.get("so_fael")}
+        cod = {k: float(v.get("lancamento") or v["preco"]) for k, v in codigo.items() if not v.get("so_fael")}  # o que a Cakto cobra
         assert cod == json_, f"{nome} no código difere do planos.json: {cod} x {json_}"

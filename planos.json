@@ -7,7 +7,8 @@
     {
       "codigo": "corte",
       "nome": "Corte",
-      "preco": 29.9
+      "preco": 29.9,
+      "preco_de": 59.9
     },
     {
       "codigo": "animacao",
